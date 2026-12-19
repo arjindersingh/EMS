@@ -165,7 +165,6 @@ Session expires OR logout → Back to step 1
 | Login | `http://localhost/ems/admin/` |
 | Users | `http://localhost/ems/admin/users.php` |
 | Events | `http://localhost/ems/admin/events.php` |
-| Registrations | `http://localhost/ems/admin/registration.php` |
 | Fetch Registration | `http://localhost/ems/admin/fetch_registration.php` |
 | Fetch with Event | `http://localhost/ems/admin/fetch_registration.php?event_id=1` |
 
@@ -190,7 +189,6 @@ Expires: After 30 minutes of inactivity (default)
 ✓ Admin dashboard
 ✓ Users management
 ✓ Events management
-✓ Registrations
 ✓ Fetch Registration (NEW!)
 ✓ All admin features
 ```

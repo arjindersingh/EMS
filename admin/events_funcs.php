@@ -1,6 +1,12 @@
 <?php
 
 // Event helper functions (no side effects)
+require_once __DIR__ . '/registration_delivery_funcs.php';
+require_once __DIR__ . '/event_schedule_fee_funcs.php';
+require_once __DIR__ . '/event_accompanist_funcs.php';
+require_once __DIR__ . '/registration_field_funcs.php';
+require_once __DIR__ . '/event_payment_funcs.php';
+
 function ensureEventsTable(PDO $pdo): void
 {
     $pdo->exec(<<<'SQL'
@@ -25,7 +31,21 @@ function ensureEventsTable(PDO $pdo): void
             registration_required TINYINT(1) DEFAULT 0,
             registration_start_date DATE,
             registration_end_date DATE,
+            registration_duration_fee_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            registration_duration_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            payment_upi_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            payment_cash_on_event_day_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            payment_upi_id VARCHAR(255) NULL,
+            payment_qr_path VARCHAR(500) NULL,
+            payment_qr_name VARCHAR(255) NULL,
+            accompanists_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            accompanists_max_count INT UNSIGNED NOT NULL DEFAULT 0,
+            accompanists_fee_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            accompanists_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            accompanists_details_enabled TINYINT(1) NOT NULL DEFAULT 0,
             registration_fee DECIMAL(10,2) DEFAULT 0.00,
+            registration_link_whatsapp_template VARCHAR(255),
+            registration_link_email_template TEXT,
             created_by INT,
             updated_by INT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -33,6 +53,12 @@ function ensureEventsTable(PDO $pdo): void
         )
 SQL
     );
+
+    ensureEventRegistrationDurationFeeColumns($pdo);
+    ensureEventPaymentMethodSettings($pdo);
+    ensureEventAccompanistSettings($pdo);
+    ensureEventRegistrationFieldSettingsTable($pdo);
+    ensureEventRegistrationDeliverySettings($pdo);
 
     $statusColumn = $pdo->query("SHOW COLUMNS FROM events LIKE 'event_status'");
     if ($statusColumn && $statusColumn->fetch() === false) {
@@ -48,6 +74,8 @@ SQL
             schedule_start_date DATE NOT NULL,
             schedule_end_date DATE,
             schedule_description TEXT,
+            registration_fee_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            registration_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             CONSTRAINT fk_event_schedules_event
@@ -57,6 +85,7 @@ SQL
         )
 SQL
     );
+    ensureEventScheduleFeeColumns($pdo);
 }
 
 function getAllEvents(PDO $pdo): array
@@ -104,6 +133,11 @@ function saveEventSchedule(PDO $pdo, array $data): int
     $scheduleStartDate = trim((string) ($data['schedule_start_date'] ?? ''));
     $scheduleEndDate = trim((string) ($data['schedule_end_date'] ?? ''));
     $scheduleDescription = trim((string) ($data['schedule_description'] ?? ''));
+    $registrationFeeEnabled = !empty($data['registration_fee_enabled']) ? 1 : 0;
+    $registrationFee = normalizeScheduleRegistrationFee(
+        $data['registration_fee'] ?? '',
+        $registrationFeeEnabled === 1
+    );
 
     if ($eventId <= 0 || $scheduleStartDate === '') {
         throw new InvalidArgumentException('Please select an event and provide a start date for the schedule.');
@@ -114,18 +148,20 @@ function saveEventSchedule(PDO $pdo, array $data): int
         ':schedule_start_date' => $scheduleStartDate,
         ':schedule_end_date' => $scheduleEndDate === '' ? null : $scheduleEndDate,
         ':schedule_description' => $scheduleDescription === '' ? null : $scheduleDescription,
+        ':registration_fee_enabled' => $registrationFeeEnabled,
+        ':registration_fee' => $registrationFee,
     ];
 
     if ($scheduleId > 0) {
         $payload[':schedule_id'] = $scheduleId;
         $pdo->prepare(
-            'UPDATE event_schedules SET event_id = :event_id, schedule_start_date = :schedule_start_date, schedule_end_date = :schedule_end_date, schedule_description = :schedule_description WHERE schedule_id = :schedule_id'
+            'UPDATE event_schedules SET event_id = :event_id, schedule_start_date = :schedule_start_date, schedule_end_date = :schedule_end_date, schedule_description = :schedule_description, registration_fee_enabled = :registration_fee_enabled, registration_fee = :registration_fee WHERE schedule_id = :schedule_id'
         )->execute($payload);
         return $scheduleId;
     }
 
     $statement = $pdo->prepare(
-        'INSERT INTO event_schedules (event_id, schedule_start_date, schedule_end_date, schedule_description) VALUES (:event_id, :schedule_start_date, :schedule_end_date, :schedule_description)'
+        'INSERT INTO event_schedules (event_id, schedule_start_date, schedule_end_date, schedule_description, registration_fee_enabled, registration_fee) VALUES (:event_id, :schedule_start_date, :schedule_end_date, :schedule_description, :registration_fee_enabled, :registration_fee)'
     );
     $statement->execute($payload);
     return (int) $pdo->lastInsertId();
@@ -157,9 +193,45 @@ function saveEvent(PDO $pdo, array $data): int
     $state = trim((string) ($data['state'] ?? ''));
     $country = trim((string) ($data['country'] ?? ''));
     $registrationRequired = !empty($data['registration_required']) ? 1 : 0;
+    $paymentUpiEnabled = !empty($data['payment_upi_enabled']) ? 1 : 0;
+    $paymentCashOnEventDayEnabled = !empty($data['payment_cash_on_event_day_enabled']) ? 1 : 0;
     $registrationStartDate = trim((string) ($data['registration_start_date'] ?? ''));
     $registrationEndDate = trim((string) ($data['registration_end_date'] ?? ''));
     $registrationFee = trim((string) ($data['registration_fee'] ?? '0.00'));
+    $currentEvent = $eventId > 0 ? getEventById($pdo, $eventId) : null;
+    $registrationDurationFeeEnabled = array_key_exists('registration_duration_fee_enabled', $data)
+        ? (!empty($data['registration_duration_fee_enabled']) ? 1 : 0)
+        : (int) ($currentEvent['registration_duration_fee_enabled'] ?? 0);
+    $registrationDurationFee = normalizeScheduleRegistrationFee(
+        $data['registration_duration_fee'] ?? ($currentEvent['registration_duration_fee'] ?? '0.00'),
+        $registrationDurationFeeEnabled === 1
+    );
+    $accompanistsEnabled = !empty($data['accompanists_enabled']) ? 1 : 0;
+    $accompanistsMaxCount = filter_var(
+        $data['accompanists_max_count'] ?? ($currentEvent['accompanists_max_count'] ?? 0),
+        FILTER_VALIDATE_INT
+    );
+    $accompanistsFeeEnabled = !empty($data['accompanists_fee_enabled']) ? 1 : 0;
+    $accompanistsDetailsEnabled = !empty($data['accompanists_details_enabled']) ? 1 : 0;
+    $accompanistsFee = normalizeScheduleRegistrationFee(
+        $data['accompanists_fee'] ?? ($currentEvent['accompanists_fee'] ?? '0.00'),
+        $accompanistsEnabled === 1 && $accompanistsFeeEnabled === 1
+    );
+
+    if ($accompanistsMaxCount === false || $accompanistsMaxCount < 0 || $accompanistsMaxCount > 50) {
+        throw new InvalidArgumentException('The maximum number of accompanists must be between 0 and 50.');
+    }
+    if ($accompanistsEnabled === 1 && $accompanistsMaxCount < 1) {
+        throw new InvalidArgumentException('Set the maximum number of accompanists to at least 1, or disable accompanists.');
+    }
+    if ($accompanistsEnabled !== 1) {
+        $accompanistsMaxCount = 0;
+        $accompanistsFeeEnabled = 0;
+        $accompanistsDetailsEnabled = 0;
+        $accompanistsFee = '0.00';
+    } elseif ($accompanistsFeeEnabled !== 1) {
+        $accompanistsFee = '0.00';
+    }
 
     if ($eventTitle === '' || $startDate === '') {
         throw new InvalidArgumentException('Event title and start date are required.');
@@ -188,21 +260,30 @@ function saveEvent(PDO $pdo, array $data): int
         ':state' => $state === '' ? null : $state,
         ':country' => $country === '' ? null : $country,
         ':registration_required' => $registrationRequired,
+        ':payment_upi_enabled' => $paymentUpiEnabled,
+        ':payment_cash_on_event_day_enabled' => $paymentCashOnEventDayEnabled,
         ':registration_start_date' => $registrationStartDate === '' ? null : $registrationStartDate,
         ':registration_end_date' => $registrationEndDate === '' ? null : $registrationEndDate,
+        ':registration_duration_fee_enabled' => $registrationDurationFeeEnabled,
+        ':registration_duration_fee' => $registrationDurationFee,
+        ':accompanists_enabled' => $accompanistsEnabled,
+        ':accompanists_max_count' => $accompanistsMaxCount,
+        ':accompanists_fee_enabled' => $accompanistsFeeEnabled,
+        ':accompanists_fee' => $accompanistsFee,
+        ':accompanists_details_enabled' => $accompanistsDetailsEnabled,
         ':registration_fee' => $registrationFee === '' ? '0.00' : $registrationFee,
     ];
 
     if ($eventId > 0) {
         $payload[':event_id'] = $eventId;
         $pdo->prepare(
-            'UPDATE events SET event_title = :event_title, event_code = :event_code, event_tagline = :event_tagline, event_theme = :event_theme, event_type = :event_type, event_status = :event_status, event_description = :event_description, start_date = :start_date, end_date = :end_date, start_time = :start_time, end_time = :end_time, venue_name = :venue_name, venue_address = :venue_address, city = :city, state = :state, country = :country, registration_required = :registration_required, registration_start_date = :registration_start_date, registration_end_date = :registration_end_date, registration_fee = :registration_fee WHERE event_id = :event_id'
+            'UPDATE events SET event_title = :event_title, event_code = :event_code, event_tagline = :event_tagline, event_theme = :event_theme, event_type = :event_type, event_status = :event_status, event_description = :event_description, start_date = :start_date, end_date = :end_date, start_time = :start_time, end_time = :end_time, venue_name = :venue_name, venue_address = :venue_address, city = :city, state = :state, country = :country, registration_required = :registration_required, payment_upi_enabled = :payment_upi_enabled, payment_cash_on_event_day_enabled = :payment_cash_on_event_day_enabled, registration_start_date = :registration_start_date, registration_end_date = :registration_end_date, registration_duration_fee_enabled = :registration_duration_fee_enabled, registration_duration_fee = :registration_duration_fee, accompanists_enabled = :accompanists_enabled, accompanists_max_count = :accompanists_max_count, accompanists_fee_enabled = :accompanists_fee_enabled, accompanists_fee = :accompanists_fee, accompanists_details_enabled = :accompanists_details_enabled, registration_fee = :registration_fee WHERE event_id = :event_id'
         )->execute($payload);
         return $eventId;
     }
 
     $statement = $pdo->prepare(
-        'INSERT INTO events (event_title, event_code, event_tagline, event_theme, event_type, event_status, event_description, start_date, end_date, start_time, end_time, venue_name, venue_address, city, state, country, registration_required, registration_start_date, registration_end_date, registration_fee) VALUES (:event_title, :event_code, :event_tagline, :event_theme, :event_type, :event_status, :event_description, :start_date, :end_date, :start_time, :end_time, :venue_name, :venue_address, :city, :state, :country, :registration_required, :registration_start_date, :registration_end_date, :registration_fee)'
+        'INSERT INTO events (event_title, event_code, event_tagline, event_theme, event_type, event_status, event_description, start_date, end_date, start_time, end_time, venue_name, venue_address, city, state, country, registration_required, payment_upi_enabled, payment_cash_on_event_day_enabled, registration_start_date, registration_end_date, registration_duration_fee_enabled, registration_duration_fee, accompanists_enabled, accompanists_max_count, accompanists_fee_enabled, accompanists_fee, accompanists_details_enabled, registration_fee) VALUES (:event_title, :event_code, :event_tagline, :event_theme, :event_type, :event_status, :event_description, :start_date, :end_date, :start_time, :end_time, :venue_name, :venue_address, :city, :state, :country, :registration_required, :payment_upi_enabled, :payment_cash_on_event_day_enabled, :registration_start_date, :registration_end_date, :registration_duration_fee_enabled, :registration_duration_fee, :accompanists_enabled, :accompanists_max_count, :accompanists_fee_enabled, :accompanists_fee, :accompanists_details_enabled, :registration_fee)'
     );
     $statement->execute($payload);
     return (int) $pdo->lastInsertId();

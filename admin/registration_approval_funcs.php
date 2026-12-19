@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/event_schedule_fee_funcs.php';
+
 function ensureRegistrationApprovalStorage(PDO $pdo): void
 {
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS event_registrations (
             registration_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
+            schedule_id INT NULL,
+            registration_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             salutation VARCHAR(20) NOT NULL,
             name VARCHAR(255) NOT NULL,
             designation VARCHAR(100),
@@ -39,6 +43,7 @@ function ensureRegistrationApprovalStorage(PDO $pdo): void
             INDEX idx_event_approval (event_id, approval_status)
         )
 SQL);
+    ensureEventRegistrationScheduleFeeColumns($pdo);
 
     $columns = [
         'country' => 'ALTER TABLE event_registrations ADD COLUMN country VARCHAR(100) NULL AFTER state',

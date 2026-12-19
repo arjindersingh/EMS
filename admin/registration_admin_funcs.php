@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/registration_field_funcs.php';
+
 function ensureAdminRegistrationTables(PDO $pdo): void
 {
     $pdo->exec(<<<'SQL'
@@ -51,18 +53,12 @@ function getRegistrationOptions(PDO $pdo, bool $activeOnly = true): array
     return $options;
 }
 
-function saveAdministrativeRegistration(PDO $pdo, array $data): int
+function saveAdministrativeRegistration(PDO $pdo, array $data, array $fieldSettings = [], array $files = []): int
 {
-    $required = ['event_id', 'name', 'mobile', 'official_email'];
-    foreach ($required as $field) if (trim((string) ($data[$field] ?? '')) === '') throw new InvalidArgumentException('Event, name, mobile, and official email are required.');
-    if (!filter_var($data['official_email'], FILTER_VALIDATE_EMAIL)) throw new InvalidArgumentException('Enter a valid official email address.');
-    $experience = trim((string) ($data['experience'] ?? ''));
-    if ($experience !== '' && (!ctype_digit($experience) || (int) $experience > 60)) throw new InvalidArgumentException('Experience must be a whole number between 0 and 60.');
-    foreach (['mobile' => 'Mobile number', 'whatsapp_number' => 'WhatsApp number'] as $field => $label) {
-        $number = trim((string) ($data[$field] ?? ''));
-        if ($field === 'whatsapp_number' && $number === '') continue;
-        $normalized = preg_replace('/[\s\-()]/', '', $number);
-        if (!preg_match('/^\+?[0-9]{7,15}$/', (string) $normalized)) throw new InvalidArgumentException($label . ' must contain 7 to 15 digits and may begin with +.');
+    $fieldSettings = $fieldSettings ?: getDefaultEventRegistrationFieldSettings();
+    $data = validateEventRegistrationFieldInput($data, $files, $fieldSettings);
+    if ((int) ($data['event_id'] ?? 0) <= 0) {
+        throw new InvalidArgumentException('Select a valid event.');
     }
     $fields = ['event_id','salutation','name','designation','teacher_post','role','institution_name','affiliation_number','institution_level','experience','mobile','whatsapp_number','official_email','institution_address','city','district','state','country','declaration_accepted'];
     $declarationAccepted = administrativeRegistrationDeclarationValue($data['declaration_accepted'] ?? 1);
@@ -115,28 +111,38 @@ function buildSpecialRegistrationLink(array $invitation): string
     return buildUrl('special_register.php') . '?' . http_build_query(['event_id' => (int) $invitation['event_id'], 'invitation_id' => (int) $invitation['invitation_id'], 'token' => (string) $invitation['access_token']]);
 }
 
-function renderAdministrativeRegistrationFields(array $options, array $values = []): void
+function buildAbsoluteSpecialRegistrationLink(PDO $pdo, array $invitation): string
 {
-    $select = static function (string $group, string $name, string $label) use ($options, $values): void { ?>
-        <label><?php echo htmlspecialchars($label); ?><select name="<?php echo htmlspecialchars($name); ?>"><option value="">Select <?php echo htmlspecialchars(strtolower($label)); ?></option><?php foreach ($options[$group] ?? [] as $option): $value = $option['option_value']; ?><option value="<?php echo htmlspecialchars($value); ?>" <?php echo ($values[$name] ?? '') === $value ? 'selected' : ''; ?>><?php echo htmlspecialchars($value); ?></option><?php endforeach; ?></select></label>
-    <?php }; ?>
-    <div class="admin-registration-fields">
-        <?php $select('salutation', 'salutation', 'Salutation'); ?>
-        <label>Name<input name="name" value="<?php echo htmlspecialchars($values['name'] ?? ''); ?>" required></label>
-        <?php $select('designation', 'designation', 'Designation'); ?>
-        <?php $select('teacher_post', 'teacher_post', 'Post'); ?>
-        <?php $select('role', 'role', 'Role'); ?>
-        <label>Experience<input name="experience" type="number" min="0" max="60" step="1" inputmode="numeric" placeholder="Years"></label>
-        <label>Photograph<input name="photograph" type="file" accept="image/jpeg,image/png,image/webp"></label>
-        <label>Institution Name<input name="institution_name"></label>
-        <label>Affiliation Number<input name="affiliation_number"></label>
-        <?php $select('institution_level', 'institution_level', 'Institution Level'); ?>
-        <label>Mobile<input name="mobile" type="tel" required inputmode="tel" minlength="7" maxlength="20" pattern="\+?[0-9\s()\-]{7,20}" title="Enter 7 to 15 digits; spaces, brackets, hyphens, and a leading + are allowed."></label>
-        <label>WhatsApp<input name="whatsapp_number" type="tel" inputmode="tel" minlength="7" maxlength="20" pattern="\+?[0-9\s()\-]{7,20}" title="Enter 7 to 15 digits; spaces, brackets, hyphens, and a leading + are allowed." value="<?php echo htmlspecialchars($values['whatsapp_number'] ?? ''); ?>"></label>
-        <label>Official Email<input name="official_email" type="email" maxlength="255" autocomplete="email" value="<?php echo htmlspecialchars($values['official_email'] ?? ''); ?>" required></label>
-        <label class="wide">Institution Address<textarea name="institution_address"></textarea></label>
-        <label>City<input name="city"></label><label>District<input name="district"></label>
-        <?php $select('state', 'state', 'State'); ?><?php $select('country', 'country', 'Country'); ?>
-    </div>
-    <?php
+    $registrationPath = buildSpecialRegistrationLink($invitation);
+    $portalBaseUrl = trim((string) getSettingValue($pdo, 'portal_base_url', getenv('APP_BASE_URL') ?: ''));
+
+    if ($portalBaseUrl === '') {
+        $forwardedProto = trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]);
+        $scheme = $forwardedProto !== '' ? $forwardedProto : (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http');
+        $host = trim((string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? ''));
+        $portalBaseUrl = $host !== '' ? $scheme . '://' . $host : '';
+    }
+
+    if ($portalBaseUrl === '') return $registrationPath;
+
+    $parts = parse_url($portalBaseUrl);
+    if (is_array($parts) && !empty($parts['scheme']) && !empty($parts['host'])) {
+        $origin = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        $configuredPath = rtrim((string) ($parts['path'] ?? ''), '/');
+        if ($configuredPath !== '' && str_starts_with($registrationPath . '/', $configuredPath . '/')) {
+            return $origin . $registrationPath;
+        }
+    }
+
+    return rtrim($portalBaseUrl, '/') . '/' . ltrim($registrationPath, '/');
+}
+
+function renderAdministrativeRegistrationFields(array $options, array $values = [], array $fieldSettings = [], bool $allowCamera = true): void
+{
+    renderEventRegistrationFields(
+        $options,
+        $fieldSettings ?: getDefaultEventRegistrationFieldSettings(),
+        $values,
+        $allowCamera
+    );
 }

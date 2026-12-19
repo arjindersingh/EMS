@@ -47,11 +47,11 @@ function renderAdminLayout(string $pageTitle, string $content, array $pageData =
             'Pre' => [
                 'Event' => [
                     ['create_event', 'admin/create_event.php', 'Create Event'],
+                    ['events', 'admin/events.php', 'Events'],
                     ['event_schedule', 'admin/event_schedule.php', 'Registration Schedule'],
                     ['event_itinerary', 'admin/event_itinerary.php', 'Itinerary'],
                 ],
                 'Applicants' => [
-                    ['admin_registration', 'admin/registration.php', 'Registration'],
                     ['registration_bulk_upload', 'admin/registration_bulk_upload.php', 'Bulk Upload'],
                     ['fetch_registration', 'admin/fetch_registration.php', 'Fetch Registrations'],
                 ],

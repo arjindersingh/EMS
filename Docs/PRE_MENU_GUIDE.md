@@ -6,6 +6,7 @@ The Pre menu is now organized in 3 levels for better navigation:
 
 ### **Event** (Category)
 - **Create Event** - Add new events
+- **Events** - View the event list and edit or delete events
 - **Registration Schedule** - Manage event registration dates
 - **Itinerary** - Set up event schedule/itinerary
 
@@ -54,6 +55,7 @@ To add a new item to the Pre menu structure:
 'Pre' => [
     'Event' => [
         ['create_event', 'admin/create_event.php', 'Create Event'],
+        ['events', 'admin/events.php', 'Events'],
         // Add new item here:
         ['new_item', 'admin/new_item.php', 'New Item Label'],
     ],

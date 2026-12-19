@@ -419,7 +419,7 @@ function normalizeWhatsappNumber(string $number): string
         : $normalized;
 }
 
-function sendFeedbackWhatsapp(PDO $pdo, string $to, string $message): bool
+function sendFeedbackWhatsapp(PDO $pdo, string $to, string $message, array $options = []): bool
 {
     $url = trim((string) getSettingValue($pdo, 'whatsapp_api_url', ''));
     $recipient = normalizeWhatsappNumber($to);
@@ -429,12 +429,20 @@ function sendFeedbackWhatsapp(PDO $pdo, string $to, string $message): bool
         'pass' => getSettingValue($pdo, 'whatsapp_password', ''),
         'sender' => getSettingValue($pdo, 'whatsapp_sender', ''),
         'phone' => $recipient,
-        'text' => trim((string) getSettingValue($pdo, 'whatsapp_template_name', '')) ?: $message,
+        'text' => array_key_exists('text', $options)
+            ? trim((string) $options['text'])
+            : (trim((string) getSettingValue($pdo, 'whatsapp_template_name', '')) ?: $message),
         'priority' => trim((string) getSettingValue($pdo, 'whatsapp_priority', 'wa')),
         'stype' => trim((string) getSettingValue($pdo, 'whatsapp_stype', 'normal')),
-        'Params' => trim((string) getSettingValue($pdo, 'whatsapp_params', '')),
-        'htype' => trim((string) getSettingValue($pdo, 'whatsapp_htype', 'image')),
-        'url' => trim((string) getSettingValue($pdo, 'whatsapp_image_url', '')),
+        'Params' => array_key_exists('params', $options)
+            ? trim((string) $options['params'])
+            : trim((string) getSettingValue($pdo, 'whatsapp_params', '')),
+        'htype' => array_key_exists('htype', $options)
+            ? trim((string) $options['htype'])
+            : trim((string) getSettingValue($pdo, 'whatsapp_htype', 'image')),
+        'url' => array_key_exists('url', $options)
+            ? trim((string) $options['url'])
+            : trim((string) getSettingValue($pdo, 'whatsapp_image_url', '')),
     ];
 
     $payload = http_build_query($payload);

@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../admin/settings_funcs.php';
+require_once __DIR__ . '/../admin/event_schedule_fee_funcs.php';
+require_once __DIR__ . '/../admin/registration_delivery_funcs.php';
+require_once __DIR__ . '/../admin/event_accompanist_funcs.php';
+require_once __DIR__ . '/../admin/registration_field_funcs.php';
+require_once __DIR__ . '/../admin/event_payment_funcs.php';
 
 function getServerConnection(): PDO
 {
@@ -56,64 +61,6 @@ function addIndexIfMissing(PDO $pdo, string $tableName, string $indexName, strin
     $pdo->exec(sprintf('ALTER TABLE %s ADD INDEX %s %s', $tableName, $indexName, $definition));
 }
 
-function settingExists(PDO $pdo, string $settingName): bool
-{
-    $statement = $pdo->prepare('SELECT COUNT(*) FROM settings WHERE setting_name = :setting_name');
-    $statement->execute([':setting_name' => trim($settingName)]);
-    return (int) $statement->fetchColumn() > 0;
-}
-
-function insertSetting(PDO $pdo, string $name, string $type, ?string $value, string $description): void
-{
-    $statement = $pdo->prepare(
-        'INSERT INTO settings (setting_name, setting_type, setting_value, setting_description) VALUES (:setting_name, :setting_type, :setting_value, :setting_description)'
-    );
-    $statement->execute([
-        ':setting_name' => $name,
-        ':setting_type' => $type,
-        ':setting_value' => $value,
-        ':setting_description' => $description,
-    ]);
-}
-
-function seedDefaultSettings(PDO $pdo): void
-{
-    if (!tableExists($pdo, 'settings')) {
-        return;
-    }
-
-    $defaultSettings = [
-        ['attendance_view_enabled', 'boolean', '1', 'Controls whether the live attendance display is enabled.'],
-        ['attendance_view_duration_seconds', 'number', '8', 'How long each attendance slide remains visible.'],
-        ['attendance_view_idle_seconds', 'number', '12', 'Seconds to wait before cycling to the next slide.'],
-        ['attendance_view_title', 'text', 'Welcome Attendee', 'Title shown on the attendance display.'],
-        ['attendance_view_message', 'text', 'Welcome to the event', 'Message shown on the attendance display.'],
-        ['portal_base_url', 'text', '', 'Public HTTPS base URL for attendee links and media, including the application path when applicable.'],
-        ['whatsapp_api_url', 'text', 'http://bhashsms.com/api/sendmsg.php', 'WhatsApp API endpoint used for sending messages.'],
-        ['whatsapp_username', 'text', 'InnocentWTS', 'Username for WhatsApp API authentication.'],
-        ['whatsapp_password', 'text', '123456', 'Password for WhatsApp API authentication.'],
-        ['whatsapp_sender', 'text', 'BUZWAP', 'Whom the WhatsApp message is sent from.'],
-        ['whatsapp_template_name', 'text', '', 'Approved WhatsApp template name used in the provider API text field.'],
-        ['whatsapp_priority', 'text', 'wa', 'WhatsApp message priority parameter.'],
-        ['whatsapp_stype', 'text', 'normal', 'WhatsApp message type parameter.'],
-        ['whatsapp_params', 'text', '', 'Optional comma-separated WhatsApp template values in approved order. Event Pass supports {{name}}, {{event_title}}, {{pass_code}}, and {{message}}.'],
-        ['whatsapp_htype', 'text', 'image', 'WhatsApp htype parameter.'],
-        ['whatsapp_image_url', 'text', '', 'URL of the image to include with WhatsApp messages.'],
-        ['mail_from', 'text', 'arjindermatahru@gmail.com', 'Email sender address used for event pass emails.'],
-        ['mail_host', 'text', 'smtp.gmail.com', 'SMTP host used for sending email.'],
-        ['mail_username', 'text', 'arjindermatahru@gmail.com', 'SMTP user name for Gmail.'],
-        ['mail_password', 'text', '', 'SMTP password or app password for Gmail.'],
-        ['mail_port', 'number', '587', 'SMTP port for sending email.'],
-        ['mail_encryption', 'text', 'tls', 'Encryption method for SMTP.'],
-    ];
-
-    foreach ($defaultSettings as [$name, $type, $value, $description]) {
-        if (!settingExists($pdo, $name)) {
-            insertSetting($pdo, $name, $type, $value === '' ? null : $value, $description);
-        }
-    }
-}
-
 function ensureAppSchema(PDO $pdo): void
 {
     $pdo->exec(<<<'SQL'
@@ -131,7 +78,6 @@ function ensureAppSchema(PDO $pdo): void
         )
 SQL
     );
-
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS settings (
             setting_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -144,7 +90,6 @@ SQL
         )
 SQL
     );
-
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS events (
             event_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -167,7 +112,21 @@ SQL
             registration_required TINYINT(1) DEFAULT 0,
             registration_start_date DATE,
             registration_end_date DATE,
+            registration_duration_fee_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            registration_duration_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+            payment_upi_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            payment_cash_on_event_day_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            payment_upi_id VARCHAR(255) NULL,
+            payment_qr_path VARCHAR(500) NULL,
+            payment_qr_name VARCHAR(255) NULL,
             registration_fee DECIMAL(10,2) DEFAULT 0.00,
+            registration_whatsapp_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            registration_whatsapp_template TEXT,
+            registration_link_whatsapp_template VARCHAR(255),
+            registration_link_email_template TEXT,
+            registration_file_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            registration_file_path VARCHAR(500),
+            registration_file_name VARCHAR(255),
             created_by INT,
             updated_by INT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -175,6 +134,11 @@ SQL
         )
 SQL
     );
+    ensureEventRegistrationDurationFeeColumns($pdo);
+    ensureEventPaymentMethodSettings($pdo);
+    ensureEventAccompanistSettings($pdo);
+    ensureEventRegistrationFieldSettingsTable($pdo);
+    ensureEventRegistrationDeliverySettings($pdo);
 
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS event_schedules (
@@ -183,6 +147,8 @@ SQL
             schedule_start_date DATE NOT NULL,
             schedule_end_date DATE,
             schedule_description TEXT,
+            registration_fee_enabled TINYINT(1) NOT NULL DEFAULT 0,
+            registration_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             CONSTRAINT fk_event_schedules_event FOREIGN KEY (event_id) REFERENCES events(event_id)
@@ -191,6 +157,7 @@ SQL
         )
 SQL
     );
+    ensureEventScheduleFeeColumns($pdo);
 
     $pdo->exec(<<<'SQL'
         CREATE TABLE IF NOT EXISTS event_itineraries (
@@ -248,6 +215,8 @@ SQL
         CREATE TABLE IF NOT EXISTS event_registrations (
             registration_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
+            schedule_id INT NULL,
+            registration_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             salutation VARCHAR(20) NOT NULL,
             name VARCHAR(255) NOT NULL,
             designation VARCHAR(100),
@@ -281,6 +250,8 @@ SQL
         )
 SQL
     );
+    ensureEventRegistrationScheduleFeeColumns($pdo);
+    ensureEventAccompanistStorage($pdo);
 
     addColumnIfMissing($pdo, 'event_registrations', 'reviewed_by_user_id', 'INT NULL AFTER reviewed_by');
     addColumnIfMissing($pdo, 'event_registrations', 'qr_code_path', 'VARCHAR(500)');

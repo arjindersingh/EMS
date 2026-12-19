@@ -12,6 +12,9 @@ if (!($_SESSION['admin_authenticated'] ?? false)) {
     header('Location: ' . buildUrl('admin'));
     exit;
 }
+if (empty($_SESSION['admin_event_schedule_csrf'])) {
+    $_SESSION['admin_event_schedule_csrf'] = bin2hex(random_bytes(24));
+}
 
 function requireAdminAuthentication(): void
 {
@@ -45,6 +48,8 @@ $formData = [
     'schedule_start_date' => '',
     'schedule_end_date' => '',
     'schedule_description' => '',
+    'registration_fee_enabled' => 0,
+    'registration_fee' => '0.00',
 ];
 $selectedEventId = (int) ($_GET['event_id'] ?? 0);
 $formData['event_id'] = $selectedEventId;
@@ -55,6 +60,12 @@ try {
     $events = getOpenEvents($pdo);
     if ($selectedEventId > 0) {
         $eventSchedules = getEventSchedulesForEvent($pdo, $selectedEventId);
+        $selectedEvent = getEventById($pdo, $selectedEventId);
+        if ($selectedEvent) {
+            $defaultFee = trim((string) ($selectedEvent['registration_fee'] ?? '0.00'));
+            $formData['registration_fee'] = $defaultFee === '' ? '0.00' : $defaultFee;
+            $formData['registration_fee_enabled'] = (float) $formData['registration_fee'] > 0 ? 1 : 0;
+        }
     }
 } catch (PDOException $exception) {
     $adminError = 'Database connection failed: ' . $exception->getMessage();
@@ -63,7 +74,31 @@ try {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
 
-    if ($action === 'save_schedule') {
+    if ($action === 'save_registration_delivery_settings') {
+        requireAdminAuthentication();
+        if (!hash_equals($_SESSION['admin_event_schedule_csrf'], (string) ($_POST['csrf_token'] ?? ''))) {
+            http_response_code(403);
+            exit('Invalid request token.');
+        }
+        $selectedEventId = (int) ($_POST['event_id'] ?? 0);
+        try {
+            saveEventRegistrationDeliverySettings(
+                $pdo,
+                $selectedEventId,
+                $_POST,
+                $_FILES['registration_info_file'] ?? []
+            );
+            $_SESSION['admin_success'] = 'Registration delivery settings saved successfully.';
+            header('Location: ' . buildUrl('admin/event_schedule.php') . '?event_id=' . $selectedEventId);
+            exit;
+        } catch (InvalidArgumentException $exception) {
+            $adminError = $exception->getMessage();
+        } catch (PDOException $exception) {
+            $adminError = 'Unable to save registration delivery settings: ' . $exception->getMessage();
+        } catch (RuntimeException $exception) {
+            $adminError = $exception->getMessage();
+        }
+    } elseif ($action === 'save_schedule') {
         requireAdminAuthentication();
         $selectedEventId = (int) ($_POST['event_id'] ?? 0);
         $selectedScheduleId = (int) ($_POST['schedule_id'] ?? 0);
@@ -74,6 +109,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'schedule_start_date' => trim((string) ($_POST['schedule_start_date'] ?? '')),
             'schedule_end_date' => trim((string) ($_POST['schedule_end_date'] ?? '')),
             'schedule_description' => trim((string) ($_POST['schedule_description'] ?? '')),
+            'registration_fee_enabled' => isset($_POST['registration_fee_enabled']) && is_scalar($_POST['registration_fee_enabled']) && (string) $_POST['registration_fee_enabled'] === '1' ? 1 : 0,
+            'registration_fee' => is_scalar($_POST['registration_fee'] ?? null) ? trim((string) $_POST['registration_fee']) : '',
         ];
 
         try {
@@ -115,6 +152,8 @@ if (isset($_GET['edit']) && $pdo !== null) {
             'schedule_start_date' => $schedule['schedule_start_date'] ?? '',
             'schedule_end_date' => $schedule['schedule_end_date'] ?? '',
             'schedule_description' => $schedule['schedule_description'] ?? '',
+            'registration_fee_enabled' => (int) ($schedule['registration_fee_enabled'] ?? 0),
+            'registration_fee' => $schedule['registration_fee'] ?? '0.00',
         ];
     } else {
         $adminError = 'Schedule not found.';
@@ -124,6 +163,9 @@ if (isset($_GET['edit']) && $pdo !== null) {
 if ($selectedEventId > 0 && $pdo !== null) {
     $eventSchedules = getEventSchedulesForEvent($pdo, $selectedEventId);
 }
+$deliverySettings = $selectedEventId > 0 && $pdo !== null
+    ? getEventRegistrationDeliverySettings($pdo, $selectedEventId)
+    : null;
 ob_start();
 ?>
 
@@ -159,6 +201,15 @@ ob_start();
             <label for="schedule_description">Schedule Description</label>
             <textarea id="schedule_description" name="schedule_description"><?php echo htmlspecialchars((string) ($formData['schedule_description'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
         </div>
+        <div class="form-field full-width">
+            <label>
+                <input type="checkbox" name="registration_fee_enabled" value="1" <?php echo !empty($formData['registration_fee_enabled']) ? 'checked' : ''; ?>>
+                Use a schedule-specific fee (overrides the registration-period fee)
+            </label>
+            <label for="registration_fee">Registration Fee</label>
+            <input id="registration_fee" name="registration_fee" type="number" min="0" max="99999999.99" step="0.01" value="<?php echo htmlspecialchars((string) ($formData['registration_fee'] ?? '0.00'), ENT_QUOTES, 'UTF-8'); ?>">
+            <small>If unchecked, the event's registration-period fee applies during its date window; otherwise, this schedule is free.</small>
+        </div>
         </div>
 
         <div class="form-footer">
@@ -169,6 +220,74 @@ ob_start();
             
         </div>
     </form>
+
+    <script>
+        (() => {
+            const startDate = document.getElementById('schedule_start_date');
+            const endDate = document.getElementById('schedule_end_date');
+            if (!startDate || !endDate) return;
+            startDate.addEventListener('change', () => {
+                if (startDate.value) endDate.value = startDate.value;
+            });
+        })();
+    </script>
+
+    <?php if ($selectedEventId > 0 && $deliverySettings): ?>
+        <section class="feedback-panel">
+            <h2>Registration Confirmation and Event File</h2>
+            <p class="small">These settings apply to new registrations for the selected event. WhatsApp delivery uses the recipient's WhatsApp number.</p>
+            <form method="post" enctype="multipart/form-data" class="registration-delivery-settings">
+                <input type="hidden" name="action" value="save_registration_delivery_settings">
+                <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars((string) $_SESSION['admin_event_schedule_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                <input type="hidden" name="event_id" value="<?php echo (int) $selectedEventId; ?>">
+                <div class="form-grid">
+                    <div class="registration-delivery-row full-width">
+                        <label class="registration-delivery-toggle" for="registration_whatsapp_enabled">
+                            <input id="registration_whatsapp_enabled" type="checkbox" name="registration_whatsapp_enabled" value="1" <?php echo !empty($deliverySettings['registration_whatsapp_enabled']) ? 'checked' : ''; ?>>
+                            <span>Send WhatsApp registration confirmation</span>
+                        </label>
+                        <div class="registration-delivery-content">
+                            <label for="registration_whatsapp_template">WhatsApp Registration Confirmation Template Name</label>
+                            <input id="registration_whatsapp_template" name="registration_whatsapp_template" type="text" maxlength="255" value="<?php echo htmlspecialchars((string) ($deliverySettings['registration_whatsapp_template'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="Approved template name">
+                            <small class="registration-delivery-help">Enter the approved template name configured with your WhatsApp provider.</small>
+                        </div>
+                    </div>
+                    <div class="registration-delivery-row full-width">
+                        <strong class="registration-link-channel">First-step WhatsApp registration link</strong>
+                        <div class="registration-delivery-content">
+                            <label for="registration_link_whatsapp_template">WhatsApp Registration Template Name</label>
+                            <input id="registration_link_whatsapp_template" name="registration_link_whatsapp_template" type="text" maxlength="255" value="<?php echo htmlspecialchars((string) ($deliverySettings['registration_link_whatsapp_template'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>" placeholder="Approved template name">
+                            <small class="registration-delivery-help">The approved template receives registration ID and completion link, in that order.</small>
+                        </div>
+                    </div>
+                    <div class="registration-delivery-row full-width">
+                        <strong class="registration-link-channel">First-step email registration link</strong>
+                        <div class="registration-delivery-content">
+                            <label for="registration_link_email_template">Email Registration Template</label>
+                            <textarea id="registration_link_email_template" name="registration_link_email_template" maxlength="20000" placeholder="Use {{candidate_name}}, {{event_title}}, {{registration_id}}, and {{registration_link}}"><?php echo htmlspecialchars((string) ($deliverySettings['registration_link_email_template'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></textarea>
+                            <small class="registration-delivery-help">Missing registration ID or completion link placeholders are appended automatically.</small>
+                        </div>
+                    </div>
+                    <div class="registration-delivery-row full-width">
+                        <label class="registration-delivery-toggle" for="registration_file_enabled">
+                            <input id="registration_file_enabled" type="checkbox" name="registration_file_enabled" value="1" <?php echo !empty($deliverySettings['registration_file_enabled']) ? 'checked' : ''; ?>>
+                            <span>Send an event information PDF after registration</span>
+                        </label>
+                        <div class="registration-delivery-content">
+                            <label for="registration_info_file">Event information PDF (max 10 MB)</label>
+                            <input id="registration_info_file" name="registration_info_file" type="file" accept="application/pdf,.pdf">
+                            <small class="registration-delivery-help">The public portal URL in Admin Settings must be reachable by your WhatsApp provider.
+                                <?php if (!empty($deliverySettings['registration_file_name'])): ?>
+                                    Current file: <?php echo htmlspecialchars((string) $deliverySettings['registration_file_name'], ENT_QUOTES, 'UTF-8'); ?>. Choose a new PDF to replace it.
+                                <?php endif; ?>
+                            </small>
+                        </div>
+                    </div>
+                </div>
+                <button type="submit" class="button-primary">Save Registration Settings</button>
+            </form>
+        </section>
+    <?php endif; ?>
 
     <div class="schedule-list-heading">
         <div><span class="schedule-kicker">Selected event</span><h2>Existing Schedules</h2></div>
@@ -185,6 +304,7 @@ ob_start();
                         <th>Event</th>
                         <th>Registration Period</th>
                         <th>Description</th>
+                        <th>Schedule Fee Override</th>
                         <th class="schedule-actions-column">Actions</th>
                     </tr>
                 </thead>
@@ -200,6 +320,7 @@ ob_start();
                         <div class="schedule-period"><strong><?php echo htmlspecialchars(formatScheduleDate($schedule['schedule_start_date'] ?? null), ENT_QUOTES, 'UTF-8'); ?></strong><span> to </span><strong><?php echo htmlspecialchars(formatScheduleDate($schedule['schedule_end_date'] ?? null), ENT_QUOTES, 'UTF-8'); ?></strong></div>
                     </td>
                     <td data-label="Description" class="schedule-description-cell"><?php echo nl2br(htmlspecialchars((string) ($schedule['schedule_description'] ?? 'No description provided.'), ENT_QUOTES, 'UTF-8')); ?></td>
+                    <td data-label="Schedule Fee Override"><?php echo !empty($schedule['registration_fee_enabled']) ? htmlspecialchars(number_format((float) ($schedule['registration_fee'] ?? 0), 2), ENT_QUOTES, 'UTF-8') : 'None'; ?></td>
                     <td data-label="Actions">
                         <div class="schedule-row-actions">
                         <form class="inline-form" method="get" action="<?php echo htmlspecialchars(buildUrl('admin/event_schedule.php'), ENT_QUOTES, 'UTF-8'); ?>">

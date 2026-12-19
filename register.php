@@ -3,6 +3,11 @@
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/public_layout.php';
 require_once __DIR__ . '/admin/registration_admin_funcs.php';
+require_once __DIR__ . '/admin/registration_delivery_funcs.php';
+require_once __DIR__ . '/admin/event_schedule_fee_funcs.php';
+require_once __DIR__ . '/admin/event_accompanist_funcs.php';
+require_once __DIR__ . '/admin/registration_field_funcs.php';
+require_once __DIR__ . '/admin/event_payment_funcs.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -14,6 +19,8 @@ function ensureEventRegistrationsTable(PDO $pdo): void
         CREATE TABLE IF NOT EXISTS event_registrations (
             registration_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
+            schedule_id INT NULL,
+            registration_fee DECIMAL(10,2) NOT NULL DEFAULT 0.00,
             salutation VARCHAR(20) NOT NULL,
             name VARCHAR(255) NOT NULL,
             designation VARCHAR(100),
@@ -44,6 +51,7 @@ function ensureEventRegistrationsTable(PDO $pdo): void
             INDEX idx_event_id (event_id)
         )
 SQL);
+    ensureEventRegistrationScheduleFeeColumns($pdo);
 
     try {
         $pdo->exec("ALTER TABLE event_registrations ADD COLUMN qr_code_path VARCHAR(500)");
@@ -97,7 +105,7 @@ SQL);
 function getEventScheduleForToday(PDO $pdo, int $eventId): ?array
 {
     $statement = $pdo->prepare(<<<'SQL'
-        SELECT *
+        SELECT *, CURDATE() AS registration_fee_today
         FROM event_schedules
         WHERE event_id = :event_id
           AND schedule_start_date <= CURDATE()
@@ -237,10 +245,14 @@ function updateRegistrationPhotograph(PDO $pdo, int $registrationId, array $phot
     ]);
 }
 
-function saveEventRegistration(PDO $pdo, array $data): int
+function saveEventRegistration(PDO $pdo, array $data, array $fieldSettings = [], array $files = []): int
 {
+    $fieldSettings = $fieldSettings ?: getDefaultEventRegistrationFieldSettings();
+    $data = validateEventRegistrationFieldInput($data, $files, $fieldSettings);
     $payload = [
         ':event_id' => (int) ($data['event_id'] ?? 0),
+        ':schedule_id' => (int) ($data['schedule_id'] ?? 0),
+        ':registration_fee' => trim((string) ($data['registration_fee'] ?? '0.00')),
         ':salutation' => trim((string) ($data['salutation'] ?? '')),
         ':name' => trim((string) ($data['name'] ?? '')),
         ':designation' => trim((string) ($data['designation'] ?? '')),
@@ -263,23 +275,11 @@ function saveEventRegistration(PDO $pdo, array $data): int
         ':declaration_accepted' => !empty($data['declaration_accepted']) ? 1 : 0,
     ];
 
-    if ($payload[':name'] === '' || $payload[':event_id'] <= 0 || $payload[':mobile'] === '' || $payload[':official_email'] === '') {
-        throw new InvalidArgumentException('Please fill in the required fields: name, mobile, official email, and event selection.');
+    if ($payload[':event_id'] <= 0 || $payload[':schedule_id'] <= 0) {
+        throw new InvalidArgumentException('Please select a valid event registration schedule.');
     }
-    if (!filter_var($payload[':official_email'], FILTER_VALIDATE_EMAIL)) {
-        throw new InvalidArgumentException('Please enter a valid official email address.');
-    }
-    $experience = $payload[':experience'];
-    if ($experience !== '' && (!ctype_digit($experience) || (int) $experience > 60)) {
-        throw new InvalidArgumentException('Experience must be a whole number between 0 and 60.');
-    }
-    foreach ([':mobile' => 'Mobile number', ':whatsapp_number' => 'WhatsApp number'] as $field => $label) {
-        $number = $payload[$field];
-        if ($number === '' && $field === ':whatsapp_number') continue;
-        $normalized = preg_replace('/[\s\-()]/', '', $number);
-        if (!preg_match('/^\+?[0-9]{7,15}$/', (string) $normalized)) {
-            throw new InvalidArgumentException($label . ' must contain 7 to 15 digits and may begin with +.');
-        }
+    if (!preg_match('/^\d{1,8}(?:\.\d{1,2})?$/', $payload[':registration_fee'])) {
+        throw new InvalidArgumentException('The registration schedule fee is invalid.');
     }
     if ($payload[':declaration_accepted'] !== 1) {
         throw new InvalidArgumentException('Please accept the declaration before submitting.');
@@ -287,11 +287,11 @@ function saveEventRegistration(PDO $pdo, array $data): int
 
     $statement = $pdo->prepare(<<<'SQL'
         INSERT INTO event_registrations (
-            event_id, salutation, name, designation, teacher_post, role, photograph_name, photograph_path,
+            event_id, schedule_id, registration_fee, salutation, name, designation, teacher_post, role, photograph_name, photograph_path,
             institution_name, affiliation_number, institution_level, experience, mobile, whatsapp_number,
             official_email, institution_address, city, district, state, country, declaration_accepted
         ) VALUES (
-            :event_id, :salutation, :name, :designation, :teacher_post, :role, :photograph_name, :photograph_path,
+            :event_id, :schedule_id, :registration_fee, :salutation, :name, :designation, :teacher_post, :role, :photograph_name, :photograph_path,
             :institution_name, :affiliation_number, :institution_level, :experience, :mobile, :whatsapp_number,
             :official_email, :institution_address, :city, :district, :state, :country, :declaration_accepted
         )
@@ -303,11 +303,17 @@ SQL);
 $pdo = null;
 $event = null;
 $eventSchedule = null;
+$applicableRegistrationFee = '0.00';
 $events = [];
 $selectedEventId = 0;
 $errorMessage = '';
 $successMessage = '';
+$paymentDeliveryMessage = '';
+$paymentDeliveryError = '';
+$paymentOffer = null;
 $registrationOptions = [];
+$accompanistSubmission = ['count' => 0, 'rows' => []];
+$registrationFieldSettings = getDefaultEventRegistrationFieldSettings();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $selectedEventId = (int) ($_POST['event_id'] ?? 0);
@@ -317,7 +323,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 try {
     $pdo = createDbConnection();
+    ensureEventRegistrationDeliverySettings($pdo);
+    ensureEventRegistrationDurationFeeColumns($pdo);
+    ensureEventScheduleFeeColumns($pdo);
     ensureEventRegistrationsTable($pdo);
+    ensureEventAccompanistStorage($pdo);
+    ensureEventRegistrationFieldSettingsTable($pdo);
+    ensureEventPaymentMethodSettings($pdo);
     ensureAdminRegistrationTables($pdo);
     $registrationOptions = getRegistrationOptions($pdo, true);
     $events = getRegisterableEvents($pdo);
@@ -327,7 +339,15 @@ try {
     }
 
     if ($event) {
+        $registrationFieldSettings = getEventRegistrationFieldSettings($pdo, (int) $event['event_id']);
         $eventSchedule = getEventScheduleForToday($pdo, (int) $event['event_id']);
+        if ($eventSchedule) {
+            $applicableRegistrationFee = getApplicableRegistrationFee(
+                $event,
+                $eventSchedule,
+                (string) ($eventSchedule['registration_fee_today'] ?? '')
+            );
+        }
     }
 
     $openSchedules = getOpenEventSchedules($pdo);
@@ -335,21 +355,94 @@ try {
     $errorMessage = 'Database error: ' . $exception->getMessage();
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $savedPhotograph = ['absolute_path' => ''];
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['registration_action'] ?? '') === 'send_upi_payment_link') {
     try {
+        if (!$pdo instanceof PDO) {
+            throw new RuntimeException('The payment-link request could not be processed because the database is unavailable.');
+        }
+        $paymentToken = is_scalar($_POST['payment_token'] ?? null)
+            ? trim((string) $_POST['payment_token'])
+            : '';
+        $paymentRequests = $_SESSION['event_payment_requests'] ?? [];
+        $paymentRequest = is_array($paymentRequests) ? ($paymentRequests[$paymentToken] ?? null) : null;
+        if ($paymentToken === '' || !is_array($paymentRequest)
+            || !hash_equals((string) ($paymentRequest['token'] ?? ''), $paymentToken)) {
+            throw new InvalidArgumentException('This payment-link request is invalid or has expired.');
+        }
+
+        $eventStatement = $pdo->prepare('SELECT * FROM events WHERE event_id = :event_id LIMIT 1');
+        $eventStatement->execute([':event_id' => (int) $paymentRequest['event_id']]);
+        $paymentEvent = $eventStatement->fetch();
+        if (!$paymentEvent) {
+            throw new InvalidArgumentException('The event for this payment link could not be found.');
+        }
+
+        $deliveryResult = sendEventRegistrationPaymentLinks($pdo, $paymentEvent, $paymentRequest);
+        $paymentRequest['payment_email_sent'] = $deliveryResult['email_sent'];
+        $paymentRequest['payment_whatsapp_sent'] = $deliveryResult['whatsapp_sent'];
+        $paymentRequests[$paymentToken] = $paymentRequest;
+        $_SESSION['event_payment_requests'] = $paymentRequests;
+        $paymentOffer = [
+            'token' => $paymentToken,
+            'payment_link' => $paymentRequest['payment_link'],
+            'amount' => $paymentRequest['amount'],
+            'qr_path' => $paymentRequest['qr_path'],
+            'cash_enabled' => $paymentRequest['cash_enabled'],
+            'email_available' => filter_var($paymentRequest['official_email'], FILTER_VALIDATE_EMAIL) !== false,
+            'whatsapp_available' => $deliveryResult['whatsapp_available'],
+            'email_sent' => $deliveryResult['email_sent'],
+            'whatsapp_sent' => $deliveryResult['whatsapp_sent'],
+            'delivery_complete' => $deliveryResult['complete'],
+        ];
+        $successMessage = 'Your registration is saved. The registration fee is still pending.';
+        $sentChannels = [];
+        if ($deliveryResult['email_sent'] && !empty($paymentRequest['official_email'])) {
+            $sentChannels[] = 'email';
+        }
+        if ($deliveryResult['whatsapp_available'] && $deliveryResult['whatsapp_sent']) {
+            $sentChannels[] = 'WhatsApp';
+        }
+        if ($sentChannels) {
+            $paymentDeliveryMessage = 'The UPI payment link was sent by ' . implode(' and ', $sentChannels) . '.';
+        }
+        if ($deliveryResult['errors']) {
+            $paymentDeliveryError = implode(' ', $deliveryResult['errors']);
+        }
+        $event = $paymentEvent;
+    } catch (InvalidArgumentException | RuntimeException $exception) {
+        $paymentDeliveryError = $exception->getMessage();
+    } catch (PDOException $exception) {
+        $paymentDeliveryError = 'The payment-link request could not be processed. Please try again.';
+    }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $savedPhotograph = ['name' => '', 'path' => '', 'absolute_path' => ''];
+    try {
+        if (!$event || !$eventSchedule) {
+            throw new InvalidArgumentException('Registration is closed because there is no active schedule for this event.');
+        }
+        $accompanistSubmission = validateEventAccompanists($event, $_POST);
         $registrationData = $_POST;
+        $registrationData['schedule_id'] = (int) $eventSchedule['schedule_id'];
+        $registrationData['registration_fee'] = calculateRegistrationFeeWithAccompanists(
+            $applicableRegistrationFee,
+            $event,
+            $accompanistSubmission['count']
+        );
         $registrationData['photograph_name'] = '';
         $registrationData['photograph_path'] = '';
+        $registrationData = validateEventRegistrationFieldInput($registrationData, $_FILES, $registrationFieldSettings);
 
         $pdo->beginTransaction();
-        $registrationId = saveEventRegistration($pdo, $registrationData);
-        $savedPhotograph = saveRegistrationPhotograph(
-            $_FILES['photograph'] ?? [],
-            (int) ($registrationData['event_id'] ?? 0),
-            $registrationId,
-            (string) ($registrationData['name'] ?? '')
-        );
+        $registrationId = saveEventRegistration($pdo, $registrationData, $registrationFieldSettings, $_FILES);
+        saveEventRegistrationAccompanists($pdo, $registrationId, $accompanistSubmission, $event);
+        if (isEventRegistrationFieldEnabled($registrationFieldSettings, 'photograph')) {
+            $savedPhotograph = saveRegistrationPhotograph(
+                $_FILES['photograph'] ?? [],
+                (int) ($registrationData['event_id'] ?? 0),
+                $registrationId,
+                (string) ($registrationData['name'] ?? '')
+            );
+        }
         if ($savedPhotograph['path'] !== '') {
             updateRegistrationPhotograph($pdo, $registrationId, $savedPhotograph);
         }
@@ -383,6 +476,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             . '. Reference ID: '
             . $registrationId
             . '.';
+        if ($event) {
+            try {
+                if (!sendEventRegistrationNotifications($pdo, $event, array_merge($registrationData, ['registration_id' => $registrationId]))) {
+                    $successMessage .= ' WhatsApp confirmation or event file delivery could not be completed; please contact the event organizer.';
+                }
+            } catch (RuntimeException $exception) {
+                $successMessage .= ' WhatsApp confirmation or event file delivery failed: ' . $exception->getMessage();
+            }
+        }
+        if (!empty($event['payment_upi_enabled']) && (float) ($registrationData['registration_fee'] ?? 0) > 0) {
+            $paymentLink = buildEventUpiPaymentLink(
+                (string) ($event['payment_upi_id'] ?? ''),
+                (string) ($event['event_title'] ?? ''),
+                (string) $registrationData['registration_fee'],
+                $registrationId
+            );
+            $paymentToken = bin2hex(random_bytes(32));
+            $paymentRequest = [
+                'token' => $paymentToken,
+                'event_id' => (int) $event['event_id'],
+                'registration_id' => $registrationId,
+                'name' => (string) ($registrationData['name'] ?? ''),
+                'official_email' => (string) ($registrationData['official_email'] ?? ''),
+                'whatsapp_number' => (string) ($registrationData['whatsapp_number'] ?? ''),
+                'payment_link' => $paymentLink,
+                'amount' => (string) $registrationData['registration_fee'],
+                'qr_path' => (string) ($event['payment_qr_path'] ?? ''),
+                'cash_enabled' => !empty($event['payment_cash_on_event_day_enabled']),
+                'payment_email_sent' => false,
+                'payment_whatsapp_sent' => false,
+            ];
+            $storedPaymentRequests = is_array($_SESSION['event_payment_requests'] ?? null)
+                ? $_SESSION['event_payment_requests']
+                : [];
+            $_SESSION['event_payment_requests'] = array_slice(
+                array_merge($storedPaymentRequests, [$paymentToken => $paymentRequest]),
+                -5,
+                null,
+                true
+            );
+            $paymentOffer = [
+                'token' => $paymentToken,
+                'payment_link' => $paymentLink,
+                'amount' => (string) $registrationData['registration_fee'],
+                'qr_path' => $paymentRequest['qr_path'],
+                'cash_enabled' => $paymentRequest['cash_enabled'],
+                'email_available' => filter_var($paymentRequest['official_email'], FILTER_VALIDATE_EMAIL) !== false,
+                'whatsapp_available' => !empty($event['registration_whatsapp_enabled'])
+                    && $paymentRequest['whatsapp_number'] !== ''
+                    && trim((string) ($event['registration_whatsapp_template'] ?? '')) !== '',
+                'email_sent' => false,
+                'whatsapp_sent' => false,
+                'delivery_complete' => false,
+            ];
+        } elseif (!empty($event['payment_cash_on_event_day_enabled']) && (float) ($registrationData['registration_fee'] ?? 0) > 0) {
+            $paymentDeliveryMessage = 'You can pay the registration fee in cash on the event day.';
+        }
     } catch (PDOException $exception) {
         if ($pdo instanceof PDO && $pdo->inTransaction()) {
             $pdo->rollBack();
@@ -462,6 +612,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php endif; ?>
         <?php if ($successMessage !== ''): ?>
             <div class="alert success"><?php echo htmlspecialchars($successMessage, ENT_QUOTES, 'UTF-8'); ?></div>
+        <?php endif; ?>
+        <?php if ($paymentDeliveryMessage !== ''): ?>
+            <div class="alert success"><?php echo htmlspecialchars($paymentDeliveryMessage, ENT_QUOTES, 'UTF-8'); ?></div>
+        <?php endif; ?>
+        <?php if ($paymentDeliveryError !== ''): ?>
+            <div class="alert error"><?php echo htmlspecialchars($paymentDeliveryError, ENT_QUOTES, 'UTF-8'); ?></div>
+        <?php endif; ?>
+        <?php if ($paymentOffer): ?>
+            <?php
+            $paymentQrPath = trim((string) ($paymentOffer['qr_path'] ?? ''));
+            $paymentQrExists = $paymentQrPath !== '' && is_file(__DIR__ . '/' . $paymentQrPath);
+            ?>
+            <section class="event-payment-panel">
+                <h2>Would you like to pay the registration fee now?</h2>
+                <p>Amount due: <strong>₹<?php echo htmlspecialchars(number_format((float) $paymentOffer['amount'], 2), ENT_QUOTES, 'UTF-8'); ?></strong></p>
+                <div class="event-payment-actions">
+                    <a class="button-primary" href="<?php echo htmlspecialchars((string) $paymentOffer['payment_link'], ENT_QUOTES, 'UTF-8'); ?>">Yes, pay now with UPI</a>
+                    <?php if (empty($paymentOffer['delivery_complete'])): ?>
+                        <form method="post" class="event-payment-later-form">
+                            <input type="hidden" name="event_id" value="<?php echo (int) ($event['event_id'] ?? 0); ?>">
+                            <input type="hidden" name="registration_action" value="send_upi_payment_link">
+                            <input type="hidden" name="payment_token" value="<?php echo htmlspecialchars((string) $paymentOffer['token'], ENT_QUOTES, 'UTF-8'); ?>">
+                            <button type="submit" class="button-secondary">No, send me the payment link</button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+                <p class="small">
+                    Use the button to open a UPI app on this phone, or scan the QR code using another device.
+                    <?php if (!empty($paymentOffer['email_available'])): ?>
+                        The payment link can be sent by email<?php echo !empty($paymentOffer['whatsapp_available']) ? ' and WhatsApp' : ''; ?> if you choose to pay later.
+                    <?php elseif (!empty($paymentOffer['whatsapp_available'])): ?>
+                        The payment link will be sent by WhatsApp if you choose to pay later.
+                    <?php endif; ?>
+                    <?php if (!empty($paymentOffer['cash_enabled'])): ?>
+                        Cash payment on the event day is also available.
+                    <?php endif; ?>
+                </p>
+                <?php if ($paymentQrExists): ?>
+                    <figure class="event-payment-qr">
+                        <img src="<?php echo htmlspecialchars(buildUrl($paymentQrPath), ENT_QUOTES, 'UTF-8'); ?>" alt="UPI payment QR code">
+                        <figcaption>Scan to pay the amount shown above.</figcaption>
+                    </figure>
+                <?php endif; ?>
+            </section>
         <?php endif; ?>
 
         <?php if (!$event): ?>
@@ -553,6 +747,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                     <?php echo $escape($event['venue_name'] ?? ''); ?>
                                 </td>
                             </tr>
+                            <?php if (!empty($eventSchedule)): ?>
+                                <tr class="field-heading">
+                                    <th colspan="4">Registration Fee</th>
+                                </tr>
+                                <tr>
+                                    <td colspan="4">
+                                        <?php echo (float) $applicableRegistrationFee > 0
+                                            ? '₹' . htmlspecialchars(number_format((float) $applicableRegistrationFee, 2), ENT_QUOTES, 'UTF-8')
+                                            : 'Free'; ?>
+                                    </td>
+                                </tr>
+                            <?php endif; ?>
 
                         </table>
                     </div>
@@ -568,135 +774,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </div>
         <?php endif; ?>
 
-        <?php if ($event && !empty($eventSchedule)): ?>
+        <?php if ($event && !empty($eventSchedule) && $successMessage === ''
+            && ($_POST['registration_action'] ?? '') !== 'send_upi_payment_link'): ?>
             <form method="post" enctype="multipart/form-data" class="registration-form">
                 <input type="hidden" name="event_id" value="<?php echo (int) $event['event_id']; ?>">
+                <input type="hidden" name="schedule_id" value="<?php echo (int) $eventSchedule['schedule_id']; ?>">
 
-                <div class="registration-table-wrap">
-                <table class="registration-table">
-                    <tbody>
-                    <tr class="form-section-heading">
-                        <th colspan="12">Participant Details</th>
-                    </tr>
-                    <tr>
-                    <td colspan="4">
-                        <label for="salutation">Salutation</label>
-                        <select id="salutation" name="salutation">
-                            <option value="">Select salutation</option>
-                            <?php foreach ($registrationOptions['salutation'] ?? [] as $option): ?><option value="<?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?>
-                        </select>
-                    </td>
-                    <td colspan="4">
-                        <label for="name">Name</label>
-                        <input id="name" name="name" type="text" required>
-                    </td>
-                    <td colspan="4">
-                        <label for="designation">Designation</label>
-                        <select id="designation" name="designation">
-                            <option value="">Select designation</option>
-                            <?php foreach ($registrationOptions['designation'] ?? [] as $option): ?><option value="<?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?>
-                        </select>
-                    </td>
-                    </tr>
-                    <tr>
-                    <td colspan="2">
-                        <label for="teacher_post">Post (if teacher)</label>
-                        <select id="teacher_post" name="teacher_post">
-                            <option value="">Select post</option>
-                            <?php foreach ($registrationOptions['teacher_post'] ?? [] as $option): ?><option value="<?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?>
-                        </select>
-                    </td>
-                    <td colspan="2">
-                        <label for="role">Role</label>
-                        <select id="role" name="role">
-                            <option value="">Select role</option>
-                            <?php foreach ($registrationOptions['role'] ?? [] as $option): ?><option value="<?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?>
-                        </select>
-                    </td>
-                    <td colspan="2">
-                        <label for="experience">Experience</label>
-                        <input id="experience" name="experience" type="number" min="0" max="60" step="1" inputmode="numeric" placeholder="Years">
-                    </td>
-                    <td colspan="6">
-                        <label for="photograph">Photograph</label>
-                        <div class="photograph-input-row">
-                            <input id="photograph" name="photograph" type="file"
-                                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
-                            <button type="button" id="open_photo_camera" class="photo-camera-button">Take Photo</button>
-                        </div>
-                        <img id="photograph_preview" class="photograph-preview" alt="Selected photograph preview" hidden>
-                        <span class="small">JPG, PNG, or WebP; maximum file size 5 MB.</span>
-                    </td>
-                    </tr>
+                <?php renderEventRegistrationFields($registrationOptions, $registrationFieldSettings, $_POST); ?>
 
-                    <tr class="form-section-heading">
-                        <th colspan="12">Institution Details</th>
-                    </tr>
-                    <tr>
-                    <td colspan="4">
-                        <label for="institution_name">Institution Name</label>
-                        <input id="institution_name" name="institution_name" type="text">
-                    </td>
-                    <td colspan="4">
-                        <label for="affiliation_number">Institution Affiliation Number</label>
-                        <input id="affiliation_number" name="affiliation_number" type="text">
-                    </td>
-                    <td colspan="4">
-                        <label for="institution_level">Institution Level</label>
-                        <select id="institution_level" name="institution_level">
-                            <option value="">Select institution level</option>
-                            <?php foreach ($registrationOptions['institution_level'] ?? [] as $option): ?><option value="<?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?>
-                        </select>
-                    </td>
-                    </tr>
-
-                    <tr class="form-section-heading">
-                        <th colspan="12">Contact Details</th>
-                    </tr>
-                    <tr>
-                    <td colspan="4">
-                        <label for="mobile">Mobile</label>
-                        <input id="mobile" name="mobile" type="tel" required inputmode="tel" minlength="7" maxlength="20" pattern="\+?[0-9\s()\-]{7,20}" title="Enter 7 to 15 digits; spaces, brackets, hyphens, and a leading + are allowed.">
-                    </td>
-                    <td colspan="4">
-                        <label for="whatsapp_number">WhatsApp Number</label>
-                        <input id="whatsapp_number" name="whatsapp_number" type="tel" inputmode="tel" minlength="7" maxlength="20" pattern="\+?[0-9\s()\-]{7,20}" title="Enter 7 to 15 digits; spaces, brackets, hyphens, and a leading + are allowed.">
-                    </td>
-                    <td colspan="4">
-                        <label for="official_email">Official Email</label>
-                        <input id="official_email" name="official_email" type="email" maxlength="255" required autocomplete="email">
-                    </td>
-                    </tr>
-
-                    <tr class="form-section-heading">
-                        <th colspan="12">Institution Address</th>
-                    </tr>
-                    <tr>
-                    <td colspan="12">
-                        <label for="institution_address">Address of Institution</label>
-                        <textarea id="institution_address" name="institution_address"></textarea>
-                    </td>
-                    </tr>
-                    <tr>
-                    <td colspan="4">
-                        <label for="city">City</label>
-                        <input id="city" name="city" type="text">
-                    </td>
-                    <td colspan="4">
-                        <label for="state">State</label>
-                        <select id="state" name="state">
-                            <option value="">Select state</option>
-                            <?php foreach ($registrationOptions['state'] ?? [] as $option): ?><option value="<?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?>
-                        </select>
-                    </td>
-                    <td colspan="4">
-                        <label for="country">Country</label>
-                        <select id="country" name="country"><option value="">Select country</option><?php foreach ($registrationOptions['country'] ?? [] as $option): ?><option value="<?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($option['option_value'], ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?></select>
-                    </td>
-                    </tr>
-                    </tbody>
-                </table>
-                </div>
+                <?php renderEventAccompanistFields($event, $registrationOptions, $_POST, $applicableRegistrationFee); ?>
 
                 <label class="declaration-field">
                     <input type="checkbox" name="declaration_accepted" value="1" required>
@@ -765,6 +851,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             currentForm = incomingForm;
                             insertedForm = true;
                             if (incomingDialog) main.insertBefore(incomingDialog, insertionPoint);
+                        } else {
+                            currentForm.replaceWith(incomingForm);
+                            currentForm = incomingForm;
+                            main.querySelector('#photo_camera_dialog')?.remove();
+                            if (incomingDialog) currentForm.after(incomingDialog);
+                            insertedForm = true;
                         }
                         var currentEventInput = currentForm && currentForm.querySelector('input[name="event_id"]');
                         if (currentEventInput) currentEventInput.value = eventId;
@@ -784,6 +876,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         eventSelect.disabled = false;
                         main.classList.remove('event-ajax-loading');
                     }
+                });
+            });
+
+            document.addEventListener('DOMContentLoaded', function () {
+                document.querySelectorAll('[data-accompanist-fields]').forEach(function (container) {
+                    if (container.dataset.initialized === '1') return;
+                    container.dataset.initialized = '1';
+                    var countSelect = container.querySelector('#accompanist_count');
+                    var detailRows = Array.from(container.querySelectorAll('[data-accompanist-detail]'));
+                    var total = container.querySelector('[data-accompanist-total]');
+                    if (!countSelect) return;
+
+                    function updateAccompanists() {
+                        var count = Number(countSelect.value) || 0;
+                        detailRows.forEach(function (row, index) {
+                            var active = index < count;
+                            row.hidden = !active;
+                            row.disabled = !active;
+                        });
+                        if (total) {
+                            var baseFee = Number(container.dataset.registrationFee) || 0;
+                            var fee = Number(container.dataset.fee) || 0;
+                            total.textContent = 'Total registration fee: ₹' + (baseFee + count * fee).toFixed(2);
+                        }
+                    }
+
+                    countSelect.addEventListener('change', updateAccompanists);
+                    updateAccompanists();
                 });
             });
 

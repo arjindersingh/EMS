@@ -1992,6 +1992,48 @@ th {
     gap: 1.2rem;
 }
 
+.event-form-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    border-bottom: 1px solid #dbe3ec;
+}
+
+.event-form-tab {
+    padding: 0.75rem 1rem;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 8px 8px 0 0;
+    background: transparent;
+    color: #526473;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.event-form-tab:hover,
+.event-form-tab:focus-visible {
+    background: #f1f5f9;
+    color: #1d4ed8;
+}
+
+.event-form-tab.active {
+    border-bottom-color: #2563eb;
+    color: #1d4ed8;
+}
+
+.event-form-tabs-enabled .event-form-panel[hidden] {
+    display: none;
+}
+
+.event-form-panel {
+    padding: 0.5rem 0;
+}
+
+.event-form .checkbox-group {
+    flex-direction: row;
+    align-items: center;
+}
+
 .form-group,
 .settings-form .form-field,
 .schedule-form .form-field,
@@ -4496,6 +4538,145 @@ td {
     resize: vertical;
 }
 
+.registration-additional-details {
+    margin: .75rem 0 1.25rem;
+    border: 1px solid #dce5ed;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .86);
+}
+
+.registration-additional-details > summary {
+    padding: .9rem 1rem;
+    color: #155f50;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.registration-additional-details[open] > summary {
+    border-bottom: 1px solid #dce5ed;
+}
+
+.registration-additional-details .registration-table-wrap {
+    padding: .35rem;
+}
+
+.registration-user-section {
+    margin: .75rem 0 1.25rem;
+}
+
+.registration-user-section h2 {
+    margin: 0 0 .75rem;
+    color: #155f50;
+    font-size: 1.15rem;
+}
+
+.registration-user-fields-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: .85rem;
+    padding: 1rem;
+}
+
+.registration-user-field {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: .35rem;
+}
+
+.registration-user-field.full-width {
+    grid-column: 1 / -1;
+}
+
+.registration-user-field > label {
+    margin: 0;
+    color: #1f2937;
+    font-weight: 650;
+}
+
+.registration-user-field input,
+.registration-user-field select,
+.registration-user-field textarea {
+    width: 100%;
+    min-width: 0;
+}
+
+.registration-field-settings-table {
+    width: 100%;
+}
+
+.registration-field-settings-table th,
+.registration-field-settings-table td {
+    padding: .7rem .85rem;
+    text-align: left;
+}
+
+.registration-field-setting-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    margin: 0;
+}
+
+.registration-field-setting-toggle input {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+}
+
+.event-form-panel fieldset.form-grid {
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid #dbe3ee;
+    border-radius: 12px;
+}
+
+.event-form-panel fieldset.form-grid legend {
+    padding: 0 .4rem;
+    color: #334155;
+    font-weight: 700;
+}
+
+.event-accompanist-fields {
+    display: grid;
+    gap: .85rem;
+    margin: 1.25rem 0;
+    padding: 1rem;
+    border: 1px solid #cfe5dc;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, .8);
+}
+
+.event-accompanist-fields > h3,
+.event-accompanist-fields > p {
+    margin: 0;
+}
+
+.event-accompanist-fields > label,
+.event-accompanist-fields [data-accompanist-detail] label {
+    display: grid;
+    gap: .35rem;
+}
+
+.event-accompanist-fields [data-accompanist-detail] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: .85rem;
+    margin: .75rem 0 0;
+    padding: 1rem;
+    border: 1px solid #dce5ed;
+    border-radius: 12px;
+}
+
+.event-accompanist-fields [data-accompanist-detail][hidden] {
+    display: none !important;
+}
+
+.event-accompanist-fields input,
+.event-accompanist-fields select {
+    width: 100%;
+}
+
 .register-page .declaration-field {
     display: flex;
     align-items: center;
@@ -5654,5 +5835,871 @@ body.live-checkin-page .admin-card > h1 {
     .live-checkin-table tbody tr,
     .live-checkin-progress span {
         transition: none;
+    }
+}
+
+.event-form .registration-delivery-row,
+.registration-delivery-settings .registration-delivery-row {
+    display: grid;
+    grid-template-columns: minmax(350px, .75fr) minmax(0, 1.5fr);
+    align-items: center;
+    gap: 1rem;
+    padding: .85rem 1rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f8fafc;
+}
+
+.event-form .registration-delivery-toggle,
+.registration-delivery-settings .registration-delivery-toggle {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    margin: 0;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.event-form .registration-delivery-toggle input[type="checkbox"],
+.registration-delivery-settings .registration-delivery-toggle input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: 0;
+    padding: 0;
+}
+
+.registration-delivery-content {
+    display: grid;
+    grid-template-columns: minmax(280px, .8fr) minmax(0, 1.2fr);
+    align-items: center;
+    gap: .6rem .8rem;
+    min-width: 0;
+}
+
+.registration-delivery-content > label {
+    margin: 0;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.registration-delivery-content > input[type="text"],
+.registration-delivery-content > input[type="file"] {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0;
+}
+
+.registration-delivery-content > textarea {
+    grid-column: 2;
+    width: 100%;
+    min-width: 0;
+    min-height: 100px;
+    box-sizing: border-box;
+    margin: 0;
+}
+
+.registration-link-channel {
+    color: #334155;
+    font-weight: 700;
+}
+
+.registration-delivery-help {
+    grid-column: 2;
+    margin: 0;
+    color: #64748b;
+    font-size: .78rem;
+}
+
+@media (max-width: 1100px) {
+    .event-form .registration-delivery-row,
+    .registration-delivery-settings .registration-delivery-row {
+        grid-template-columns: 1fr;
+        gap: .75rem;
+    }
+
+    .registration-delivery-content {
+        grid-template-columns: minmax(240px, .8fr) minmax(0, 1.2fr);
+    }
+}
+
+@media (max-width: 560px) {
+    .registration-delivery-content {
+        grid-template-columns: 1fr;
+    }
+
+    .registration-delivery-help {
+        grid-column: 1;
+    }
+
+    .registration-delivery-content > textarea {
+        grid-column: 1;
+    }
+
+    .event-form .registration-delivery-toggle,
+    .registration-delivery-settings .registration-delivery-toggle,
+    .registration-delivery-content > label {
+        white-space: normal;
+    }
+}
+
+.schedule-fee-list {
+    display: grid;
+    gap: .75rem;
+}
+
+.schedule-fee-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(180px, .35fr);
+    align-items: center;
+    gap: 1rem;
+    padding: .85rem 1rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f8fafc;
+}
+
+.schedule-fee-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: .6rem;
+    margin: 0;
+}
+
+.schedule-fee-toggle input[type="checkbox"] {
+    flex: 0 0 auto;
+    width: 1.1rem;
+    height: 1.1rem;
+    margin: .15rem 0 0;
+}
+
+.schedule-fee-row .form-group {
+    margin: 0;
+}
+
+.schedule-fee-row .form-group label {
+    margin-bottom: .35rem;
+}
+
+@media (max-width: 680px) {
+    .schedule-fee-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+.event-form input[type="checkbox"] {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-grid;
+    flex: 0 0 auto;
+    width: 2.6rem !important;
+    min-width: 2.6rem;
+    height: 1.45rem !important;
+    margin: 0;
+    padding: .12rem;
+    border: 1px solid #94a3b8;
+    border-radius: 999px;
+    background: #cbd5e1;
+    cursor: pointer;
+    transition: background-color .18s ease, border-color .18s ease;
+}
+
+.event-form input[type="checkbox"]::before {
+    content: "";
+    width: 1.12rem;
+    height: 1.12rem;
+    border-radius: 50%;
+    background: #fff;
+    transform: translateX(0);
+    transition: transform .18s ease;
+}
+
+.event-form input[type="checkbox"]:checked {
+    border-color: #15803d;
+    background: #16a34a;
+}
+
+.event-form input[type="checkbox"]:checked::before {
+    transform: translateX(1.12rem);
+}
+
+.event-form input[type="checkbox"]:focus-visible {
+    outline: 3px solid rgba(37, 99, 235, .35);
+    outline-offset: 2px;
+}
+
+.event-form input[type="checkbox"]:disabled {
+    cursor: not-allowed;
+    opacity: .55;
+}
+
+.event-form .event-field-error {
+    margin: 0;
+    color: #b91c1c;
+    font-size: .85rem;
+    font-weight: 600;
+}
+
+.event-form .event-payment-qr-preview {
+    display: block;
+    max-width: min(220px, 100%);
+    max-height: 220px;
+    margin-top: .5rem;
+    object-fit: contain;
+    border: 1px solid #dbe3ee;
+    border-radius: 10px;
+    background: #fff;
+}
+
+.event-payment-panel {
+    display: grid;
+    gap: .85rem;
+    margin: 1.25rem 0;
+    padding: 1.25rem;
+    border: 1px solid #b7d9ca;
+    border-radius: 16px;
+    background: #f3fbf7;
+}
+
+.event-payment-panel h2,
+.event-payment-panel p {
+    margin: 0;
+}
+
+.event-payment-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem;
+}
+
+.event-payment-later-form {
+    margin: 0;
+}
+
+.event-payment-qr {
+    margin: .25rem 0 0;
+    text-align: center;
+}
+
+.event-payment-qr img {
+    display: block;
+    width: min(260px, 100%);
+    max-height: 260px;
+    margin: 0 auto .5rem;
+    object-fit: contain;
+    border: 1px solid #dbe3ee;
+    border-radius: 12px;
+    background: #fff;
+}
+
+.event-payment-qr figcaption {
+    color: #475569;
+    font-size: .9rem;
+}
+
+/* Create Event editor */
+body.create-event-page {
+    background: #f3f6fc;
+}
+
+.create-event-page .admin-body {
+    min-width: 0;
+}
+
+.create-event-page .admin-content {
+    min-width: 0;
+    padding: clamp(1rem, 2.4vw, 2rem);
+    background:
+        radial-gradient(circle at 95% 0, rgba(129, 140, 248, .12), transparent 25rem),
+        linear-gradient(145deg, #f8faff, #f1f5fb);
+}
+
+.create-event-page .admin-card {
+    width: 100%;
+    max-width: 1380px;
+    margin: 0 auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #e1e8f3;
+    border-radius: 24px;
+    background: #fff;
+    box-shadow: 0 24px 70px rgba(30, 55, 100, .12);
+}
+
+.create-event-page .admin-card > h1 {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    margin: 0;
+    padding: clamp(1.5rem, 4vw, 2.5rem) clamp(1.25rem, 4vw, 3rem);
+    color: #fff;
+    background: linear-gradient(112deg, #16345c 0%, #2956be 58%, #6d4ad2 100%);
+    font-size: clamp(1.8rem, 3.5vw, 2.55rem);
+    letter-spacing: -.04em;
+}
+
+.create-event-page .admin-card > h1::after {
+    position: absolute;
+    z-index: -1;
+    top: -5.2rem;
+    right: -2rem;
+    width: 19rem;
+    height: 19rem;
+    border: 1px solid rgba(255, 255, 255, .2);
+    border-radius: 50%;
+    box-shadow: 0 0 0 2rem rgba(255, 255, 255, .045), 0 0 0 4rem rgba(255, 255, 255, .035);
+    content: "";
+}
+
+.create-event-page .event-editor-back {
+    margin: 0;
+    padding: .9rem clamp(1.25rem, 4vw, 3rem) 0;
+}
+
+.create-event-page .event-editor-back a {
+    display: inline-flex;
+    align-items: center;
+    gap: .45rem;
+    color: #415b88;
+    font-size: .88rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.create-event-page .event-editor-back a:hover {
+    color: #3156bb;
+    text-decoration: underline;
+}
+
+.create-event-page .event-editor-intro {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: .75rem clamp(1.25rem, 4vw, 3rem) 1.25rem;
+    padding: 1rem 1.2rem;
+    border: 1px solid #dfe8fb;
+    border-radius: 16px;
+    background: linear-gradient(105deg, #f0f5ff, #f8f5ff 75%, #fff8f1);
+}
+
+.create-event-page .event-editor-intro p {
+    margin: .2rem 0 0;
+    color: #50617d;
+    font-size: .94rem;
+}
+
+.create-event-page .event-editor-eyebrow {
+    color: #4c54b8;
+    font-size: .7rem;
+    font-weight: 850;
+    letter-spacing: .13em;
+}
+
+.create-event-page .event-editor-badge {
+    flex: 0 0 auto;
+    padding: .42rem .7rem;
+    border: 1px solid #d9defd;
+    border-radius: 999px;
+    background: #fff;
+    color: #4f46a5;
+    font-size: .68rem;
+    font-weight: 800;
+    letter-spacing: .08em;
+}
+
+.create-event-page .admin-card > .alert {
+    margin: 1rem clamp(1rem, 3vw, 2rem);
+}
+
+.create-event-page .event-form {
+    gap: 1.15rem;
+    padding: 0 clamp(1rem, 3vw, 2rem) 1.5rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+.create-event-page .event-form-tabs {
+    position: sticky;
+    z-index: 5;
+    top: .5rem;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: .55rem;
+    padding: .55rem;
+    border: 1px solid #e4e9f4;
+    border-radius: 17px;
+    background: rgba(255, 255, 255, .94);
+    box-shadow: 0 10px 24px rgba(32, 54, 95, .08);
+    backdrop-filter: blur(12px);
+}
+
+.create-event-page .event-form-tab {
+    display: flex;
+    min-width: 0;
+    min-height: 48px;
+    align-items: center;
+    justify-content: center;
+    padding: .65rem .75rem;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    color: #52617b;
+    font-size: .86rem;
+    line-height: 1.25;
+    text-align: center;
+    transition: color .18s ease, background .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.create-event-page .event-form-tab:nth-child(1) { --tab-color: #2563eb; --tab-tint: #eaf1ff; }
+.create-event-page .event-form-tab:nth-child(2) { --tab-color: #0891b2; --tab-tint: #e4f8fc; }
+.create-event-page .event-form-tab:nth-child(3) { --tab-color: #7c3aed; --tab-tint: #f2eafe; }
+.create-event-page .event-form-tab:nth-child(4) { --tab-color: #db2777; --tab-tint: #fceaf3; }
+.create-event-page .event-form-tab:nth-child(5) { --tab-color: #d97706; --tab-tint: #fff4df; }
+.create-event-page .event-form-tab:nth-child(6) { --tab-color: #15803d; --tab-tint: #e9f8ef; }
+
+.create-event-page .event-form-tab:hover,
+.create-event-page .event-form-tab:focus-visible {
+    border-color: color-mix(in srgb, var(--tab-color) 20%, white);
+    background: var(--tab-tint);
+    color: var(--tab-color);
+    outline: none;
+}
+
+.create-event-page .event-form-tab.active {
+    border-color: var(--tab-color);
+    background: var(--tab-color);
+    color: #fff;
+    box-shadow: 0 7px 16px color-mix(in srgb, var(--tab-color) 24%, transparent);
+}
+
+.create-event-page .event-form-panel {
+    min-width: 0;
+    padding: clamp(1rem, 3vw, 1.8rem);
+    border: 1px solid #e5eaf3;
+    border-radius: 20px;
+    background: linear-gradient(160deg, #fff, #fbfcff);
+    box-shadow: 0 12px 30px rgba(31, 52, 89, .055);
+    animation: eventPanelReveal .24s ease-out both;
+}
+
+@keyframes eventPanelReveal {
+    from { opacity: .7; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.create-event-page .event-panel-heading {
+    display: flex;
+    align-items: center;
+    gap: .9rem;
+    margin-bottom: 1.35rem;
+}
+
+.create-event-page .event-panel-number {
+    display: grid;
+    width: 2.8rem;
+    height: 2.8rem;
+    flex: 0 0 auto;
+    place-items: center;
+    border: 1px solid #dce5ff;
+    border-radius: 14px;
+    background: linear-gradient(145deg, #eef3ff, #f4edff);
+    color: #4559b7;
+    font-size: .83rem;
+    font-weight: 850;
+}
+
+.create-event-page .event-panel-heading h2 {
+    margin: 0;
+    color: #1d2b45;
+    font-size: clamp(1.1rem, 2vw, 1.35rem);
+    letter-spacing: -.025em;
+}
+
+.create-event-page .event-panel-heading p {
+    margin: .15rem 0 0;
+    color: #71809a;
+    font-size: .87rem;
+}
+
+.create-event-page .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+}
+
+.create-event-page .event-form .form-group {
+    min-width: 0;
+    gap: .35rem;
+}
+
+.create-event-page .event-form label {
+    margin: 0;
+    color: #34425d;
+    font-size: .88rem;
+    font-weight: 700;
+}
+
+.create-event-page .event-form input:not([type="checkbox"]),
+.create-event-page .event-form textarea,
+.create-event-page .event-form select {
+    width: 100%;
+    min-width: 0;
+    min-height: 46px;
+    padding: .72rem .85rem;
+    border: 1px solid #dce3ee;
+    border-radius: 11px;
+    background: #fbfcff;
+    color: #23314b;
+    font: inherit;
+    font-size: .92rem;
+}
+
+.create-event-page .event-form textarea {
+    min-height: 112px;
+    resize: vertical;
+}
+
+.create-event-page .event-form input:not([type="checkbox"]):focus,
+.create-event-page .event-form textarea:focus,
+.create-event-page .event-form select:focus {
+    border-color: #7187ed;
+    background: #fff;
+    box-shadow: 0 0 0 4px rgba(99, 102, 241, .13);
+}
+
+.create-event-page .event-form input[type="file"] {
+    padding: .5rem;
+    background: #f8faff;
+}
+
+.create-event-page .event-form small,
+.create-event-page .event-form .small {
+    color: #71809a;
+    font-size: .8rem;
+    line-height: 1.55;
+}
+
+.create-event-page .event-form .checkbox-group {
+    display: flex;
+    min-height: 68px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: .8rem;
+    padding: .9rem 1rem;
+    border: 1px solid #e1e8f4;
+    border-radius: 14px;
+    background: linear-gradient(110deg, #f7f9ff, #fff);
+}
+
+.create-event-page .event-form .checkbox-group label {
+    cursor: pointer;
+}
+
+.create-event-page .event-form input[type="checkbox"]:checked {
+    border-color: #4f46e5;
+    background: #625fe8;
+}
+
+.create-event-page .event-form input[type="checkbox"]:checked::before {
+    transform: translateX(1.12rem);
+}
+
+.create-event-page .event-form .registration-delivery-row {
+    border-color: #e1e8f4;
+    border-radius: 15px;
+    background: linear-gradient(120deg, #f8faff, #fff);
+}
+
+.create-event-page .event-form .event-report-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    border: 1px solid #e4eaf3;
+    border-radius: 14px;
+    background: #fff;
+}
+
+.create-event-page .registration-field-settings-table {
+    min-width: 560px;
+    margin: 0;
+}
+
+.create-event-page .registration-field-settings-table thead {
+    background: #f1f5ff;
+}
+
+.create-event-page .registration-field-settings-table th {
+    color: #40527a;
+    font-size: .78rem;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+.create-event-page .registration-field-header-control {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .55rem;
+    min-width: 7.5rem;
+}
+
+.create-event-page .registration-field-bulk-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    margin: 0;
+    color: #53617b;
+    font-size: .68rem;
+    font-weight: 750;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.create-event-page .event-form .registration-field-bulk-toggle input[type="checkbox"] {
+    width: 1.95rem !important;
+    min-width: 1.95rem;
+    height: 1.1rem !important;
+    padding: .08rem;
+}
+
+.create-event-page .event-form .registration-field-bulk-toggle input[type="checkbox"]::before {
+    width: .86rem;
+    height: .86rem;
+}
+
+.create-event-page .event-form .registration-field-bulk-toggle input[type="checkbox"]:checked::before {
+    transform: translateX(.78rem);
+}
+
+.create-event-page .registration-field-settings-table tbody tr:nth-child(even) {
+    background: #fafbff;
+}
+
+.create-event-page .event-form-panel fieldset.form-grid {
+    min-width: 0;
+    margin: 1rem 0 0;
+    padding: 1.25rem;
+    border: 1px solid #e3e8f2;
+    border-radius: 16px;
+    background: #fcfcff;
+}
+
+.create-event-page .event-form-panel fieldset.form-grid legend {
+    padding: 0 .45rem;
+    color: #4c5c7c;
+    font-size: .84rem;
+    font-weight: 800;
+}
+
+.create-event-page .schedule-fee-row {
+    border-color: #e1e8f4;
+    border-radius: 14px;
+    background: linear-gradient(110deg, #f8faff, #fff);
+}
+
+.create-event-page .event-form .actions {
+    position: sticky;
+    z-index: 4;
+    bottom: .75rem;
+    display: flex;
+    justify-content: flex-end;
+    gap: .75rem;
+    margin: 0;
+    padding: .85rem;
+    border: 1px solid rgba(220, 228, 242, .95);
+    border-radius: 16px;
+    background: rgba(255, 255, 255, .94);
+    box-shadow: 0 12px 30px rgba(31, 52, 89, .12);
+    backdrop-filter: blur(12px);
+}
+
+.create-event-page .event-form .primary-button,
+.create-event-page .event-form .secondary-button {
+    min-height: 46px;
+    padding: .72rem 1.25rem;
+    border: 0;
+    border-radius: 11px;
+    font: inherit;
+    font-weight: 800;
+    cursor: pointer;
+    transition: transform .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
+.create-event-page .event-form .primary-button {
+    background: linear-gradient(110deg, #315bd1, #7047c7);
+    color: #fff;
+    box-shadow: 0 7px 15px rgba(72, 81, 194, .22);
+}
+
+.create-event-page .event-form .primary-button:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 20px rgba(72, 81, 194, .3);
+}
+
+.create-event-page .event-form .secondary-button {
+    border: 1px solid #dbe3f0;
+    background: #f5f7fb;
+    color: #45536d;
+}
+
+.create-event-page > .admin-shell > .admin-body .admin-content > .admin-card > hr,
+.create-event-page .admin-card > hr {
+    display: none;
+}
+
+@media (max-width: 900px) {
+    .create-event-page .admin-body {
+        display: block;
+    }
+
+    .create-event-page .admin-sidebar {
+        display: none;
+    }
+
+    .create-event-page .admin-content {
+        padding: .85rem;
+    }
+
+    .create-event-page .admin-card {
+        border-radius: 20px;
+    }
+}
+
+@media (max-width: 680px) {
+    .create-event-page .admin-content {
+        padding: .55rem;
+    }
+
+    .create-event-page .admin-card {
+        border-radius: 16px;
+    }
+
+    .create-event-page .admin-card > h1 {
+        padding: 1.3rem 1rem;
+    }
+
+    .create-event-page .event-editor-intro {
+        align-items: flex-start;
+        margin: .6rem .75rem 1rem;
+        padding: .85rem;
+    }
+
+    .create-event-page .event-editor-badge {
+        margin-top: .15rem;
+    }
+
+    .create-event-page .event-form {
+        gap: .85rem;
+        padding: 0 .65rem 1rem;
+    }
+
+    .create-event-page .event-form-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: .4rem;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        padding: .4rem;
+        scrollbar-width: thin;
+    }
+
+    .create-event-page .event-form-tab {
+        width: auto;
+        flex: 0 0 auto;
+        min-width: max-content;
+        min-height: 42px;
+        padding: .6rem .8rem;
+        white-space: nowrap;
+    }
+
+    .create-event-page .form-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: .8rem;
+    }
+
+    .create-event-page .event-form-panel {
+        padding: 1rem;
+        border-radius: 16px;
+    }
+
+    .create-event-page .event-panel-heading {
+        align-items: flex-start;
+        gap: .7rem;
+        margin-bottom: 1rem;
+    }
+
+    .create-event-page .event-panel-number {
+        width: 2.35rem;
+        height: 2.35rem;
+        border-radius: 11px;
+    }
+
+    .create-event-page .event-form-panel fieldset.form-grid {
+        padding: .9rem;
+    }
+
+    .create-event-page .event-form .actions {
+        bottom: .35rem;
+        flex-wrap: wrap;
+        padding: .6rem;
+    }
+
+    .create-event-page .event-form .actions > * {
+        flex: 1 1 140px;
+        text-align: center;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .create-event-page .event-form-panel {
+        animation: none;
+    }
+
+    .create-event-page .event-form-tab,
+    .create-event-page .event-form .primary-button,
+    .create-event-page .event-form .secondary-button {
+        transition: none;
+    }
+}
+
+.create-event-page .event-form .event-payment-method-row {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.create-event-page .event-payment-method-content {
+    width: 100%;
+    grid-template-columns: minmax(0, .55fr) minmax(0, 1fr);
+}
+
+.create-event-page .event-payment-method-content > label {
+    white-space: normal;
+}
+
+.create-event-page .event-payment-method-content .event-field-error,
+.create-event-page .event-payment-method-content .registration-delivery-help,
+.create-event-page .event-payment-method-content .event-payment-qr-preview {
+    grid-column: 2;
+}
+
+.create-event-page .event-payment-method-content .event-payment-qr-preview {
+    width: min(220px, 100%);
+    max-width: 100%;
+}
+
+@media (max-width: 560px) {
+    .create-event-page .event-payment-method-content {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .create-event-page .event-payment-method-content .event-field-error,
+    .create-event-page .event-payment-method-content .registration-delivery-help,
+    .create-event-page .event-payment-method-content .event-payment-qr-preview {
+        grid-column: 1;
     }
 }
