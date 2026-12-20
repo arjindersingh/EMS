@@ -1,5 +1,5 @@
 
-name: Deploy PHP Website to InfinityFree
+name: Deploy PHP Website to em.ct.ws
 
 on:
   push:
@@ -27,7 +27,7 @@ jobs:
           port: 21
 
           local-dir: ./
-          server-dir: /ihgi.ct.ws/htdocs/
+          server-dir: /em.ct.ws/htdocs/
 
           exclude: |
             **/.git*

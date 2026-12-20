@@ -124,29 +124,44 @@ $eventTypeOptions = ['Academic','Cultural','Sports','Seminar','Workshop','Confer
 
 ob_start();
 ?>
-	<p>This area is protected and requires authentication before any admin actions to be used.</p>
-
-	<?php if ($adminError !== ''): ?>
-		<div class="alert error"><?php echo htmlspecialchars($adminError, ENT_QUOTES, 'UTF-8'); ?></div>
-	<?php endif; ?>
-
-	<?php if ($adminSuccess !== ''): ?>
-		<div class="alert success"><?php echo htmlspecialchars($adminSuccess, ENT_QUOTES, 'UTF-8'); ?></div>
-	<?php endif; ?>
-
 	<?php if (!$isAuthenticated): ?>
-		<h2>Sign in</h2>
-		<form method="post">
-			<input type="hidden" name="action" value="login">
-			<label for="login">Username or email</label>
-			<input id="login" name="login" type="text" required autocomplete="username">
+		<section class="admin-login">
+			<div class="admin-login-heading">
+				<span class="admin-login-eyebrow">EMS Administration</span>
+				<h2>Welcome back</h2>
+				<p>Sign in to manage events and registrations.</p>
+			</div>
 
-			<label for="password">Password</label>
-			<input id="password" name="password" type="password" required autocomplete="current-password">
+			<?php if ($adminError !== ''): ?>
+				<div class="alert error"><?php echo htmlspecialchars($adminError, ENT_QUOTES, 'UTF-8'); ?></div>
+			<?php endif; ?>
 
-			<button type="submit">Login</button>
-		</form>
+			<?php if ($adminSuccess !== ''): ?>
+				<div class="alert success"><?php echo htmlspecialchars($adminSuccess, ENT_QUOTES, 'UTF-8'); ?></div>
+			<?php endif; ?>
+
+			<form class="admin-login-form" method="post">
+				<input type="hidden" name="action" value="login">
+				<label for="login">Username or email</label>
+				<input id="login" name="login" type="text" required autocomplete="username">
+
+				<label for="password">Password</label>
+				<input id="password" name="password" type="password" required autocomplete="current-password">
+
+				<button type="submit">Sign in</button>
+			</form>
+		</section>
 	<?php else: ?>
+		<p>This area is protected and requires authentication before any admin actions to be used.</p>
+
+		<?php if ($adminError !== ''): ?>
+			<div class="alert error"><?php echo htmlspecialchars($adminError, ENT_QUOTES, 'UTF-8'); ?></div>
+		<?php endif; ?>
+
+		<?php if ($adminSuccess !== ''): ?>
+			<div class="alert success"><?php echo htmlspecialchars($adminSuccess, ENT_QUOTES, 'UTF-8'); ?></div>
+		<?php endif; ?>
+
 		<p>You are signed in as <strong><?php echo htmlspecialchars((string) ($_SESSION['admin_name'] ?? $_SESSION['admin_username'] ?? 'admin'), ENT_QUOTES, 'UTF-8'); ?></strong>.</p>
 
 		<div class="actions">
@@ -161,4 +176,4 @@ ob_start();
 <?php
 $content = ob_get_clean();
 
-renderAdminLayout('EMS Admin', $content, ['current_path' => 'dashboard', 'page_heading' => 'Admin Panel', 'show_sidebar' => $isAuthenticated]);
+renderAdminLayout('EMS Admin', $content, ['current_path' => 'dashboard', 'page_heading' => 'Admin Panel', 'show_sidebar' => $isAuthenticated, 'body_class' => $isAuthenticated ? '' : 'admin-login-page']);

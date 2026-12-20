@@ -171,10 +171,10 @@ function sendWhatsappMessage(PDO $pdo, string $to, string $message): bool
         'pass' => trim((string) getSettingValue($pdo, 'whatsapp_password', '')),
         'sender' => trim((string) getSettingValue($pdo, 'whatsapp_sender', '')),
         'phone' => $recipient,
-        'text' => trim((string) getSettingValue($pdo, 'whatsapp_template_name', '')) ?: $message,
+        'text' => trim((string) getSettingValue($pdo, 'broadcast_whatsapp_template_name', '')) ?: $message,
         'priority' => trim((string) getSettingValue($pdo, 'whatsapp_priority', 'wa')),
         'stype' => trim((string) getSettingValue($pdo, 'whatsapp_stype', 'normal')),
-        'Params' => trim((string) getSettingValue($pdo, 'whatsapp_params', '')),
+        'Params' => '',
         'htype' => trim((string) getSettingValue($pdo, 'whatsapp_htype', 'image')),
         'url' => trim((string) getSettingValue($pdo, 'whatsapp_image_url', '')),
     ];
@@ -345,17 +345,42 @@ $broadcasts = [];
 $channel = 'email';
 $subject = '';
 $messageBody = 'Hello! This is a common update for all registered users.';
+$whatsappTemplateName = '';
 
 try {
     $pdo = createDbConnection();
     ensureSettingsTable($pdo);
     ensureBroadcastTables($pdo);
+    $whatsappTemplateName = trim((string) getSettingValue($pdo, 'broadcast_whatsapp_template_name', ''));
     $broadcasts = getAllBroadcastMessages($pdo);
 } catch (PDOException $exception) {
     $adminError = 'Database connection failed: ' . $exception->getMessage();
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_broadcast_whatsapp_template' && $pdo !== null) {
+    try {
+        $templateName = $_POST['broadcast_whatsapp_template_name'] ?? '';
+        if (!is_string($templateName)) {
+            throw new InvalidArgumentException('Enter a valid WhatsApp template name.');
+        }
+        $templateName = trim($templateName);
+        if (strlen($templateName) > 255) {
+            throw new InvalidArgumentException('The WhatsApp template name must be 255 characters or fewer.');
+        }
+        $existing = getSettingByName($pdo, 'broadcast_whatsapp_template_name');
+        saveSetting($pdo, [
+            'setting_id' => (int) ($existing['setting_id'] ?? 0),
+            'setting_name' => 'broadcast_whatsapp_template_name',
+            'setting_type' => 'text',
+            'setting_value' => $templateName,
+            'setting_description' => 'Approved WhatsApp template name used for broadcasts.',
+        ]);
+        $whatsappTemplateName = $templateName;
+        $adminSuccess = 'Broadcast WhatsApp template saved.';
+    } catch (Throwable $exception) {
+        $adminError = 'Unable to save the broadcast WhatsApp template: ' . $exception->getMessage();
+    }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $channel = in_array($_POST['channel'] ?? 'email', ['email', 'whatsapp'], true) ? (string) ($_POST['channel'] ?? 'email') : 'email';
     $subject = trim((string) ($_POST['subject'] ?? ''));
     $messageBody = trim((string) ($_POST['message_body'] ?? ''));
@@ -382,6 +407,17 @@ ob_start();
 
     <?php if ($adminError !== ''): ?><div class="alert error"><?php echo htmlspecialchars($adminError, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
     <?php if ($adminSuccess !== ''): ?><div class="alert success"><?php echo htmlspecialchars($adminSuccess, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
+
+    <details class="broadcast-settings">
+        <summary>WhatsApp settings</summary>
+        <form method="post">
+            <input type="hidden" name="action" value="save_broadcast_whatsapp_template">
+            <label for="broadcast-whatsapp-template">WhatsApp template name</label>
+            <input id="broadcast-whatsapp-template" name="broadcast_whatsapp_template_name" type="text" maxlength="255" value="<?php echo htmlspecialchars($whatsappTemplateName, ENT_QUOTES, 'UTF-8'); ?>">
+            <small>Leave blank to send the message entered below as plain text.</small>
+            <button type="submit">Save WhatsApp settings</button>
+        </form>
+    </details>
 
     <form method="post">
         <label for="channel">Delivery channel</label>

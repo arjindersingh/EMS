@@ -17,7 +17,10 @@ function renderAdminLayout(string $pageTitle, string $content, array $pageData =
     $extraHead = $pageData['extra_head'] ?? '';
     $extraTop = $pageData['extra_top'] ?? '';
     $extraBottom = $pageData['extra_bottom'] ?? '';
-    $bodyClass = $pageData['body_class'] ?? '';
+    $bodyClass = trim((string) ($pageData['body_class'] ?? ''));
+    if (!in_array('attendance-view', preg_split('/\s+/', $bodyClass) ?: [], true)) {
+        $bodyClass = trim('ems-admin-theme ' . $bodyClass);
+    }
     $isAuthenticated = !empty($_SESSION['admin_authenticated']);
 
     echo '<!DOCTYPE html>';

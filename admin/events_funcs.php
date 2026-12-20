@@ -294,3 +294,27 @@ function deleteEvent(PDO $pdo, int $eventId): void
     $statement = $pdo->prepare('DELETE FROM events WHERE event_id = :event_id');
     $statement->execute([':event_id' => $eventId]);
 }
+
+function toggleEventOpenClosed(PDO $pdo, int $eventId): string
+{
+    if ($eventId <= 0) {
+        throw new InvalidArgumentException('Select a valid event.');
+    }
+
+    $statement = $pdo->prepare(
+        "UPDATE events SET event_status = CASE WHEN event_status = 'Open' THEN 'Closed' ELSE 'Open' END WHERE event_id = :event_id"
+    );
+    $statement->execute([':event_id' => $eventId]);
+    if ($statement->rowCount() !== 1) {
+        throw new InvalidArgumentException('Event not found.');
+    }
+
+    $statement = $pdo->prepare('SELECT event_status FROM events WHERE event_id = :event_id LIMIT 1');
+    $statement->execute([':event_id' => $eventId]);
+    $status = $statement->fetchColumn();
+    if (!is_string($status)) {
+        throw new RuntimeException('Unable to read the updated event status.');
+    }
+
+    return $status;
+}

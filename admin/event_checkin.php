@@ -25,6 +25,7 @@ $recentAttendance = [];
 $approvedRegistrations = [];
 $adminError = '';
 $adminSuccess = '';
+$checkinWhatsappTemplateName = '';
 $announcement = '';
 $checkedInName = '';
 $checkinMode = '';
@@ -52,6 +53,7 @@ $playbackConfig = [
 try {
     $pdo = createDbConnection();
     ensureSettingsTable($pdo);
+    $checkinWhatsappTemplateName = trim((string) getSettingValue($pdo, 'checkin_whatsapp_template_name', ''));
     ensureCheckinAnnouncementSettings($pdo);
     ensurePlaybackSettings($pdo);
     ensureRegistrationApprovalStorage($pdo);
@@ -106,6 +108,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $announcementConfig = getCheckinAnnouncementConfig($pdo);
         $adminSuccess = 'Announcement preferences saved.';
+    } elseif ($action === 'save_checkin_whatsapp_template' && $pdo !== null) {
+        $templateName = $_POST['checkin_whatsapp_template_name'] ?? '';
+        if (!is_string($templateName)) {
+            $adminError = 'Enter a valid WhatsApp template name.';
+        } elseif (strlen(trim($templateName)) > 255) {
+            $adminError = 'The WhatsApp template name must be 255 characters or fewer.';
+        } else {
+            $templateName = trim($templateName);
+            $existing = getSettingByName($pdo, 'checkin_whatsapp_template_name');
+            saveSetting($pdo, [
+                'setting_id' => (int) ($existing['setting_id'] ?? 0),
+                'setting_name' => 'checkin_whatsapp_template_name',
+                'setting_type' => 'text',
+                'setting_value' => $templateName,
+                'setting_description' => 'Approved WhatsApp template name used for check-in messages.',
+            ]);
+            $checkinWhatsappTemplateName = $templateName;
+            $adminSuccess = 'Check-in WhatsApp template saved.';
+        }
     } elseif ($action === 'search_candidates' && $selectedEventId > 0 && $pdo !== null) {
         $searchResults = findRegistrationsByName($pdo, $selectedEventId, $searchTerm);
         if ($searchResults === []) {
@@ -256,7 +277,7 @@ ob_start();
     </form>
 
     <details class="checkin-announcement-settings">
-        <summary>Announcement voice and message settings</summary>
+        <summary>Check-in message and announcement settings</summary>
         <form method="post" class="announcement-settings-form">
             <input type="hidden" name="action" value="save_announcement_settings">
             <input type="hidden" name="event_id" value="<?php echo (int) $selectedEventId; ?>">
@@ -298,6 +319,14 @@ ob_start();
             </div>
         </form>
         <p class="muted announcement-note">Voice availability depends on the browser and device. The closest matching installed voice is used.</p>
+        <form method="post" class="announcement-settings-form">
+            <input type="hidden" name="action" value="save_checkin_whatsapp_template">
+            <input type="hidden" name="event_id" value="<?php echo (int) $selectedEventId; ?>">
+            <label for="checkin-whatsapp-template">WhatsApp template name</label>
+            <input id="checkin-whatsapp-template" name="checkin_whatsapp_template_name" type="text" maxlength="255" value="<?php echo htmlspecialchars($checkinWhatsappTemplateName, ENT_QUOTES, 'UTF-8'); ?>">
+            <small>Used for check-in WhatsApp messages. Leave blank to use the generated check-in message.</small>
+            <button type="submit">Save WhatsApp template</button>
+        </form>
     </details>
 
     <div class="actions checkin-playback-actions">

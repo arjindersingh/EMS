@@ -261,10 +261,8 @@ function ensureQrSettings(PDO $pdo): void
         ['whatsapp_username', 'text', ''],
         ['whatsapp_password', 'text', ''],
         ['whatsapp_sender', 'text', ''],
-        ['whatsapp_template_name', 'text', '', 'Approved WhatsApp template name sent in the provider API text field.'],
         ['whatsapp_priority', 'text', 'wa', 'WhatsApp message priority parameter.'],
         ['whatsapp_stype', 'text', 'normal', 'WhatsApp message type parameter.'],
-        ['whatsapp_params', 'text', '', 'Optional comma-separated template values in the exact order approved by WhatsApp. Supports {{name}}, {{event_title}}, {{registration_id}}, {{pass_code}}, and {{message}}.'],
         ['whatsapp_htype', 'text', 'image', 'WhatsApp htype parameter.'],
         ['whatsapp_image_url', 'text', '', 'Fallback media URL for WhatsApp features other than Event Pass delivery.'],
         ['mail_from', 'text', ''],
@@ -320,7 +318,7 @@ SQL);
     return $settings ?: null;
 }
 
-function saveEventPassDeliverySettings(PDO $pdo, int $eventId, array $data, string $globalWhatsappTemplate): void
+function saveEventPassDeliverySettings(PDO $pdo, int $eventId, array $data): void
 {
     $settings = getEventPassDeliverySettings($pdo, $eventId);
     if ($eventId <= 0 || $settings === null) {
@@ -336,8 +334,8 @@ function saveEventPassDeliverySettings(PDO $pdo, int $eventId, array $data, stri
     $emailEnabled = !empty($data['event_pass_email_enabled']) ? 1 : 0;
     $whatsappTemplate = trim((string) ($data['event_pass_whatsapp_template'] ?? ''));
     $emailTemplate = (string) ($data['event_pass_email_template'] ?? '');
-    if ($whatsappEnabled && $whatsappTemplate === '' && trim($globalWhatsappTemplate) === '') {
-        throw new InvalidArgumentException('Enter an approved WhatsApp template name or configure one in Admin Settings.');
+    if ($whatsappEnabled && $whatsappTemplate === '') {
+        throw new InvalidArgumentException('Enter an approved WhatsApp template name in Event Pass settings or turn WhatsApp off.');
     }
     if (strlen($whatsappTemplate) > 255) {
         throw new InvalidArgumentException('The WhatsApp template name must be 255 characters or fewer.');
@@ -571,28 +569,6 @@ function buildPublicEventPassQrUrl(PDO $pdo, string $relativeQrPath, int $eventI
     }
 
     return rtrim($portalBaseUrl, '/') . '/' . ltrim($publicQrPath, '/');
-}
-
-function formatWhatsappTemplateParameter(string $value): string
-{
-    $value = preg_replace('/[\r\n,]+/', ' ', $value) ?? '';
-    return trim(preg_replace('/\s+/', ' ', $value) ?? '');
-}
-
-function buildEventPassWhatsappParams(PDO $pdo, array $registration, string $passCode, string $message): string
-{
-    $configuredParams = trim((string) getSettingValue($pdo, 'whatsapp_params', ''));
-    if ($configuredParams === '') {
-        return '';
-    }
-
-    return strtr($configuredParams, [
-        '{{name}}' => formatWhatsappTemplateParameter((string) ($registration['name'] ?? '')),
-        '{{event_title}}' => formatWhatsappTemplateParameter((string) ($registration['event_title'] ?? '')),
-        '{{registration_id}}' => formatWhatsappTemplateParameter((string) (int) ($registration['registration_id'] ?? 0)),
-        '{{pass_code}}' => formatWhatsappTemplateParameter($passCode),
-        '{{message}}' => formatWhatsappTemplateParameter($message),
-    ]);
 }
 
 function readSmtpResponse($socket): array
@@ -1005,15 +981,14 @@ function sendWhatsappEventPassMessage(
     $username = trim((string) getSettingValue($pdo, 'whatsapp_username', ''));
     $password = trim((string) getSettingValue($pdo, 'whatsapp_password', ''));
     $sender = trim((string) getSettingValue($pdo, 'whatsapp_sender', ''));
-    $templateName = trim((string) ($templateNameOverride ?? ''))
-        ?: trim((string) getSettingValue($pdo, 'whatsapp_template_name', ''));
+    $templateName = trim((string) ($templateNameOverride ?? ''));
 
     if ($apiUrl === '' || $username === '' || $password === '' || $sender === '') {
         $errorMessage = 'WhatsApp gateway URL, username, password, or sender ID is not configured.';
         return false;
     }
     if ($templateName === '') {
-        $errorMessage = 'Set whatsapp_template_name to the approved WhatsApp template name before sending Event Passes.';
+        $errorMessage = 'Set the approved WhatsApp template name in Event Pass settings before sending Event Passes.';
         return false;
     }
     if (!preg_match('/^\d{10}$/', $recipient)) {
@@ -1034,10 +1009,6 @@ function sendWhatsappEventPassMessage(
         'priority' => trim((string) getSettingValue($pdo, 'whatsapp_priority', 'wa')) ?: 'wa',
         'stype' => trim((string) getSettingValue($pdo, 'whatsapp_stype', 'normal')) ?: 'normal',
     ];
-    $templateParams = buildEventPassWhatsappParams($pdo, $registration, $passCode, $message);
-    if ($templateParams !== '') {
-        $payload['Params'] = $templateParams;
-    }
     $payload['htype'] = 'image';
     $payload['url'] = $qrPublicUrl;
 
@@ -1101,7 +1072,6 @@ try {
             break;
         }
     }
-    $globalWhatsappTemplateName = trim((string) getSettingValue($pdo, 'whatsapp_template_name', ''));
     if ($selectedEventId > 0) {
         $eventPassSettings = getEventPassDeliverySettings($pdo, $selectedEventId);
         $savedEmailTemplate = trim((string) ($eventPassSettings['event_pass_email_template'] ?? ''));
@@ -1119,7 +1089,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_
         if ($csrfToken === '' || !hash_equals($csrfToken, (string) ($_POST['csrf_token'] ?? ''))) {
             throw new InvalidArgumentException('Your request could not be verified. Refresh the page and try again.');
         }
-        saveEventPassDeliverySettings($pdo, $selectedEventId, $_POST, $globalWhatsappTemplateName);
+        saveEventPassDeliverySettings($pdo, $selectedEventId, $_POST);
         $_SESSION['admin_success'] = 'Event Pass delivery settings saved.';
         header('Location: ' . buildEventPassPageUrl($selectedEventId, $selectedTableTab));
         exit;
@@ -1571,7 +1541,7 @@ ob_start();
                         </fieldset>
                         <label for="event-pass-whatsapp-template">WhatsApp template name</label>
                         <input id="event-pass-whatsapp-template" name="event_pass_whatsapp_template" type="text" maxlength="255" value="<?php echo htmlspecialchars((string) ($eventPassSettings['event_pass_whatsapp_template'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
-                        <small>Enter the approved provider template name. Leave blank to use the global template from Admin Settings. Set its parameter order in Admin Settings under whatsapp_params.</small>
+                        <small>Enter the approved provider template name for this event.</small>
                         <label for="event-pass-email-template">Email message format</label>
                         <textarea id="event-pass-email-template" name="event_pass_email_template" rows="8" maxlength="20000"><?php echo htmlspecialchars((string) ($eventPassSettings['event_pass_email_template'] ?? '') !== '' ? (string) $eventPassSettings['event_pass_email_template'] : $defaultMessageBody, ENT_QUOTES, 'UTF-8'); ?></textarea>
                         <small>Placeholders: {{candidate_name}}, {{name}}, {{event_title}}, {{registration_id}}, {{pass_code}}.</small>

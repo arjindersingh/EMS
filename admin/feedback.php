@@ -12,6 +12,7 @@ if (empty($_SESSION['feedback_csrf'])) $_SESSION['feedback_csrf'] = bin2hex(rand
 $pdo = createDbConnection();
 ensureSettingsTable($pdo);
 ensureFeedbackTables($pdo);
+$feedbackWhatsappTemplateName = trim((string) getSettingValue($pdo, 'feedback_whatsapp_template_name', ''));
 $success = (string) ($_SESSION['admin_success'] ?? '');
 $error = (string) ($_SESSION['admin_error'] ?? '');
 unset($_SESSION['admin_success'], $_SESSION['admin_error']);
@@ -28,7 +29,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!hash_equals((string) $_SESSION['feedback_csrf'], (string) ($_POST['csrf_token'] ?? ''))) { http_response_code(403); exit('Invalid request token.'); }
     $action = (string) ($_POST['action'] ?? '');
     try {
-        if ($action === 'add_type') {
+        if ($action === 'save_feedback_whatsapp_template') {
+            $templateName = $_POST['feedback_whatsapp_template_name'] ?? '';
+            if (!is_string($templateName)) throw new InvalidArgumentException('Enter a valid WhatsApp template name.');
+            $templateName = trim($templateName);
+            if (strlen($templateName) > 255) throw new InvalidArgumentException('The WhatsApp template name must be 255 characters or fewer.');
+            $existing = getSettingByName($pdo, 'feedback_whatsapp_template_name');
+            saveSetting($pdo, [
+                'setting_id' => (int) ($existing['setting_id'] ?? 0),
+                'setting_name' => 'feedback_whatsapp_template_name',
+                'setting_type' => 'text',
+                'setting_value' => $templateName,
+                'setting_description' => 'Approved WhatsApp template name used for feedback invitations.',
+            ]);
+            $_SESSION['admin_success'] = 'Feedback WhatsApp template saved.';
+        } elseif ($action === 'add_type') {
             $name = trim((string) ($_POST['type_name'] ?? ''));
             if ($name === '') throw new InvalidArgumentException('Enter a feedback type name.');
             $pdo->prepare('INSERT INTO feedback_types (type_name) VALUES (:name)')->execute([':name' => $name]);
@@ -164,6 +179,16 @@ ob_start(); ?>
 
     <section class="feedback-panel" id="send-feedback">
         <h2>Send Feedback</h2>
+        <form method="post" class="feedback-template-settings">
+            <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['feedback_csrf']); ?>">
+            <input type="hidden" name="action" value="save_feedback_whatsapp_template">
+            <input type="hidden" name="event_id" value="<?php echo $eventId; ?>">
+            <input type="hidden" name="feedback_type_id" value="<?php echo $typeId; ?>">
+            <label for="feedback-whatsapp-template">WhatsApp template name</label>
+            <input id="feedback-whatsapp-template" name="feedback_whatsapp_template_name" type="text" maxlength="255" value="<?php echo htmlspecialchars($feedbackWhatsappTemplateName, ENT_QUOTES, 'UTF-8'); ?>">
+            <small>Used for feedback invitations. Leave blank to send the generated invitation message.</small>
+            <button type="submit">Save WhatsApp template</button>
+        </form>
         <form method="get" class="feedback-selector">
             <label>Open event<select name="event_id"><?php foreach ($events as $event): ?><option value="<?php echo (int) $event['event_id']; ?>" <?php echo $eventId === (int) $event['event_id'] ? 'selected' : ''; ?>><?php echo htmlspecialchars($event['event_title']); ?></option><?php endforeach; ?></select></label>
             <label>Feedback type<select name="feedback_type_id"><?php foreach ($types as $type): ?><option value="<?php echo (int) $type['feedback_type_id']; ?>" <?php echo $typeId === (int) $type['feedback_type_id'] ? 'selected' : ''; ?>><?php echo htmlspecialchars($type['type_name']); ?></option><?php endforeach; ?></select></label>

@@ -181,6 +181,7 @@ function createDefaultMenuItems(PDO $pdo): void
         
         // Events
         ['key' => 'events_section', 'label' => 'Events', 'icon' => 'icon-calendar', 'url' => null, 'parent' => null, 'order' => 10, 'type' => 'section'],
+        ['key' => 'create_event', 'label' => 'Create Event', 'icon' => 'icon-calendar', 'url' => 'create_event.php', 'parent' => 'events_section', 'order' => 10, 'type' => 'link'],
         ['key' => 'events_manage', 'label' => 'Manage Events', 'icon' => 'icon-edit', 'url' => 'events.php', 'parent' => 'events_section', 'order' => 11, 'type' => 'link'],
         ['key' => 'event_checkin', 'label' => 'Check-in', 'icon' => 'icon-check', 'url' => 'event_checkin.php', 'parent' => 'events_section', 'order' => 12, 'type' => 'link'],
         ['key' => 'event_schedules', 'label' => 'Event Schedules', 'icon' => 'icon-clock', 'url' => 'event_schedule.php', 'parent' => 'events_section', 'order' => 13, 'type' => 'link'],
@@ -192,12 +193,14 @@ function createDefaultMenuItems(PDO $pdo): void
         ['key' => 'registration_approvals', 'label' => 'Approvals', 'icon' => 'icon-check-circle', 'url' => 'registration_approvals.php', 'parent' => 'registration_section', 'order' => 22, 'type' => 'link'],
         ['key' => 'registration_bulk_upload', 'label' => 'Bulk Upload', 'icon' => 'icon-upload', 'url' => 'registration_bulk_upload.php', 'parent' => 'registration_section', 'order' => 23, 'type' => 'link'],
         ['key' => 'fetch_registration', 'label' => 'Fetch Registration', 'icon' => 'icon-download', 'url' => 'fetch_registration.php', 'parent' => 'registration_section', 'order' => 24, 'type' => 'link'],
+        ['key' => 'registration_fee_verification', 'label' => 'Fee Verification', 'icon' => 'icon-check-circle', 'url' => 'registration_fee_verification.php', 'parent' => 'registration_section', 'order' => 25, 'type' => 'link'],
         
         // Attendance & Reports
         ['key' => 'attendance_section', 'label' => 'Attendance', 'icon' => 'icon-clipboard', 'url' => null, 'parent' => null, 'order' => 30, 'type' => 'section'],
         ['key' => 'attendee_list', 'label' => 'Attendee List', 'icon' => 'icon-users', 'url' => 'attendee_list.php', 'parent' => 'attendance_section', 'order' => 31, 'type' => 'link'],
         ['key' => 'attendance_view', 'label' => 'View Attendance', 'icon' => 'icon-eye', 'url' => 'attendance_view.php', 'parent' => 'attendance_section', 'order' => 32, 'type' => 'link'],
         ['key' => 'attendance_reports', 'label' => 'Reports', 'icon' => 'icon-bar-chart', 'url' => 'attendance_reports.php', 'parent' => 'attendance_section', 'order' => 33, 'type' => 'link'],
+        ['key' => 'event_reports', 'label' => 'Event Reports', 'icon' => 'icon-bar-chart', 'url' => 'event_reports.php', 'parent' => 'attendance_section', 'order' => 34, 'type' => 'link'],
         
         // Feedback
         ['key' => 'feedback_section', 'label' => 'Feedback', 'icon' => 'icon-message', 'url' => null, 'parent' => null, 'order' => 40, 'type' => 'section'],
@@ -211,10 +214,12 @@ function createDefaultMenuItems(PDO $pdo): void
         
         // Admin & Settings
         ['key' => 'admin_section', 'label' => 'Administration', 'icon' => 'icon-settings', 'url' => null, 'parent' => null, 'order' => 90, 'type' => 'section'],
+        ['key' => 'users', 'label' => 'Users Management', 'icon' => 'icon-user', 'url' => 'users.php', 'parent' => 'admin_section', 'order' => 90, 'type' => 'link'],
         ['key' => 'user_management', 'label' => 'User Management', 'icon' => 'icon-user', 'url' => 'user_management.php', 'parent' => 'admin_section', 'order' => 91, 'type' => 'link'],
         ['key' => 'role_management', 'label' => 'Roles & Permissions', 'icon' => 'icon-lock', 'url' => 'role_management.php', 'parent' => 'admin_section', 'order' => 92, 'type' => 'link'],
         ['key' => 'admin_users', 'label' => 'Admin Users', 'icon' => 'icon-users', 'url' => 'admin_users.php', 'parent' => 'admin_section', 'order' => 93, 'type' => 'link'],
         ['key' => 'settings', 'label' => 'Settings', 'icon' => 'icon-sliders', 'url' => 'settings.php', 'parent' => 'admin_section', 'order' => 94, 'type' => 'link'],
+        ['key' => 'registration_options', 'label' => 'Registration Dropdown Options', 'icon' => 'icon-sliders', 'url' => 'registration_options.php', 'parent' => 'admin_section', 'order' => 95, 'type' => 'link'],
     ];
 
     $statement = $pdo->prepare(<<<'SQL'
@@ -292,9 +297,8 @@ function setDefaultRolePermissions(PDO $pdo): void
 
             try {
                 $statement = $pdo->prepare(<<<'SQL'
-                    INSERT INTO role_menu_permissions (role_id, menu_id, can_access)
+                    INSERT IGNORE INTO role_menu_permissions (role_id, menu_id, can_access)
                     VALUES (:role_id, :menu_id, :can_access)
-                    ON DUPLICATE KEY UPDATE can_access = :can_access
 SQL);
                 $statement->execute([
                     ':role_id' => $roleId,
@@ -316,8 +320,8 @@ function determineDefaultMenuAccess(string $roleName, string $menuKey): bool
     }
 
     // Admin sections restricted to Admin only
-    if (str_starts_with($menuKey, 'admin_section') || str_ends_with($menuKey, 'admin_users') || 
-        $menuKey === 'role_management' || $menuKey === 'user_management' || $menuKey === 'settings') {
+    if (str_starts_with($menuKey, 'admin_section') || str_ends_with($menuKey, 'admin_users') ||
+        in_array($menuKey, ['role_management', 'user_management', 'users', 'settings', 'registration_options'], true)) {
         return false;
     }
 
@@ -325,7 +329,8 @@ function determineDefaultMenuAccess(string $roleName, string $menuKey): bool
     return match ($roleName) {
         'Registration Incharge' => in_array($menuKey, [
             'dashboard', 'registration_section', 'registration_manage', 'registration_approvals',
-            'registration_bulk_upload', 'fetch_registration', 'attendee_list', 'attendance_view', 'attendance_reports'
+            'registration_bulk_upload', 'fetch_registration', 'registration_fee_verification',
+            'attendee_list', 'attendance_view', 'attendance_reports', 'event_reports'
         ]),
         'Registration Desk' => in_array($menuKey, [
             'dashboard', 'event_checkin', 'attendee_list', 'attendance_view'
@@ -335,14 +340,16 @@ function determineDefaultMenuAccess(string $roleName, string $menuKey): bool
             'attendee_list', 'attendance_view'
         ]),
         'Coordinator' => in_array($menuKey, [
-            'dashboard', 'events_section', 'events_manage', 'registration_section', 'registration_manage',
-            'registration_approvals', 'fetch_registration', 'attendee_list', 'event_checkin', 'attendance_view', 'attendance_reports',
+            'dashboard', 'events_section', 'create_event', 'events_manage', 'registration_section', 'registration_manage',
+            'registration_approvals', 'registration_fee_verification', 'fetch_registration', 'attendee_list',
+            'event_checkin', 'attendance_view', 'attendance_reports', 'event_reports',
             'feedback_section', 'feedback_manage', 'event_schedules', 'event_itineraries'
         ]),
         'Event Manager' => in_array($menuKey, [
-            'dashboard', 'events_section', 'events_manage', 'registration_section', 'registration_manage',
-            'registration_approvals', 'registration_bulk_upload', 'fetch_registration', 'attendee_list', 'event_checkin',
-            'attendance_view', 'attendance_reports', 'feedback_section', 'feedback_manage', 'feedback_analysis',
+            'dashboard', 'events_section', 'create_event', 'events_manage', 'registration_section', 'registration_manage',
+            'registration_approvals', 'registration_fee_verification', 'registration_bulk_upload', 'fetch_registration',
+            'attendee_list', 'event_checkin', 'attendance_view', 'attendance_reports', 'event_reports',
+            'feedback_section', 'feedback_manage', 'feedback_analysis',
             'event_pass', 'broadcast', 'event_schedules', 'event_itineraries'
         ]),
         default => false,

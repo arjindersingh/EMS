@@ -12,6 +12,13 @@ if (session_status() === PHP_SESSION_NONE) {
 requireAdminAuthentication();
 
 $pdo = createDbConnection();
+ensureRolesTable($pdo);
+ensureMenuItemsTable($pdo);
+ensureRoleMenuPermissionsTable($pdo);
+createDefaultRoles($pdo);
+createDefaultMenuItems($pdo);
+ensureMissingMenuItemsExist($pdo);
+setDefaultRolePermissions($pdo);
 $adminError = $_SESSION['admin_error'] ?? '';
 $adminSuccess = $_SESSION['admin_success'] ?? '';
 unset($_SESSION['admin_error'], $_SESSION['admin_success']);

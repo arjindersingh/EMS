@@ -431,12 +431,12 @@ function sendFeedbackWhatsapp(PDO $pdo, string $to, string $message, array $opti
         'phone' => $recipient,
         'text' => array_key_exists('text', $options)
             ? trim((string) $options['text'])
-            : (trim((string) getSettingValue($pdo, 'whatsapp_template_name', '')) ?: $message),
+            : (trim((string) getSettingValue($pdo, 'feedback_whatsapp_template_name', '')) ?: $message),
         'priority' => trim((string) getSettingValue($pdo, 'whatsapp_priority', 'wa')),
         'stype' => trim((string) getSettingValue($pdo, 'whatsapp_stype', 'normal')),
         'Params' => array_key_exists('params', $options)
             ? trim((string) $options['params'])
-            : trim((string) getSettingValue($pdo, 'whatsapp_params', '')),
+            : '',
         'htype' => array_key_exists('htype', $options)
             ? trim((string) $options['htype'])
             : trim((string) getSettingValue($pdo, 'whatsapp_htype', 'image')),

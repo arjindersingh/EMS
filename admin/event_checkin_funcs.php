@@ -308,10 +308,10 @@ function sendWhatsappCheckinMessage(PDO $pdo, array $registration, string $messa
         'pass' => trim((string) getSettingValue($pdo, 'whatsapp_password', '')),
         'sender' => trim((string) getSettingValue($pdo, 'whatsapp_sender', '')),
         'phone' => $to,
-        'text' => trim((string) getSettingValue($pdo, 'whatsapp_template_name', '')) ?: $message,
+        'text' => trim((string) getSettingValue($pdo, 'checkin_whatsapp_template_name', '')) ?: $message,
         'priority' => trim((string) getSettingValue($pdo, 'whatsapp_priority', 'wa')),
         'stype' => trim((string) getSettingValue($pdo, 'whatsapp_stype', 'normal')),
-        'Params' => trim((string) getSettingValue($pdo, 'whatsapp_params', '')),
+        'Params' => '',
         'htype' => trim((string) getSettingValue($pdo, 'whatsapp_htype', 'image')),
         'url' => trim((string) getSettingValue($pdo, 'whatsapp_image_url', '')),
     ];
