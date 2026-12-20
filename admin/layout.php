@@ -56,6 +56,7 @@ function renderAdminLayout(string $pageTitle, string $content, array $pageData =
                     ['fetch_registration', 'admin/fetch_registration.php', 'Fetch Registrations'],
                 ],
                 'Invitation' => [
+                    ['registration_fee_verification', 'admin/registration_fee_verification.php', 'Fee Verification'],
                     ['registration_approvals', 'admin/registration_approvals.php', 'Approval'],
                     ['event_pass', 'admin/event_pass.php', 'Pass'],
                 ],

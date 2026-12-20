@@ -71,8 +71,10 @@ try {
         } elseif ($action === 'set_all') {
             $status = (string) ($_POST['status'] ?? '');
             $updated = setAllRegistrationApprovals($pdo, $selectedEventId, $status, $reviewedByUserId, $reviewedBy);
-            $_SESSION['approval_success'] = $updated . ' registration(s) updated.';
-            $responseMessage = $updated . ' registration(s) updated.';
+            $skipped = $status === 'approved' ? countUnverifiedPaidRegistrations($pdo, $selectedEventId) : 0;
+            $responseMessage = $updated . ' registration(s) updated.'
+                . ($skipped > 0 ? ' ' . $skipped . ' paid registration(s) still need fee verification.' : '');
+            $_SESSION['approval_success'] = $responseMessage;
         } else {
             throw new InvalidArgumentException('Invalid approval action.');
         }
@@ -138,7 +140,7 @@ foreach ($registrations as $registration) {
 
 ob_start();
 ?>
-<p>Select an open event, then approve or deny its registrations.</p>
+<p>Select an open event, verify paid registrations, then approve or deny registrations. <a href="<?php echo htmlspecialchars(buildUrl('admin/registration_fee_verification.php') . ($selectedEventId > 0 ? '?event_id=' . $selectedEventId : ''), ENT_QUOTES, 'UTF-8'); ?>">Verify registration fees</a>.</p>
 
 <div id="approval-message" aria-live="polite">
 <?php if ($errorMessage !== ''): ?>
@@ -198,7 +200,8 @@ ob_start();
                 <tbody>
                     <?php foreach ($registrations as $registration): ?>
                         <?php $status = (string) ($registration['approval_status'] ?? 'pending'); ?>
-                        <tr data-approval-status="<?php echo htmlspecialchars($status, ENT_QUOTES, 'UTF-8'); ?>">
+                        <?php $feeRequiresVerification = (float) ($registration['registration_fee'] ?? 0) > 0 && ($registration['fee_verification_status'] ?? 'pending') !== 'verified'; ?>
+                        <tr data-approval-status="<?php echo htmlspecialchars($status, ENT_QUOTES, 'UTF-8'); ?>" data-fee-requires-verification="<?php echo $feeRequiresVerification ? '1' : '0'; ?>">
                             <td data-label="Name"><?php echo htmlspecialchars((string) $registration['name'], ENT_QUOTES, 'UTF-8'); ?></td>
                             <td data-label="Designation"><?php echo htmlspecialchars((string) ($registration['designation'] ?: '—'), ENT_QUOTES, 'UTF-8'); ?></td>
                             <td data-label="Institution"><?php echo htmlspecialchars((string) ($registration['institution_name'] ?: '—'), ENT_QUOTES, 'UTF-8'); ?></td>
@@ -208,10 +211,11 @@ ob_start();
                                     <input type="hidden" name="event_id" value="<?php echo $selectedEventId; ?>">
                                     <?php if ($includeEventsWithoutRegistration): ?><input type="hidden" name="include_non_registration_events" value="1"><?php endif; ?>
                                     <input type="hidden" name="registration_id" value="<?php echo (int) $registration['registration_id']; ?>">
-                                    <button type="submit" name="status" value="approved" class="toggle-option approve <?php echo $status === 'approved' ? 'active' : ''; ?>">Approve</button>
+                                    <button type="submit" name="status" value="approved" class="toggle-option approve <?php echo $status === 'approved' ? 'active' : ''; ?>" <?php echo $feeRequiresVerification ? 'disabled title="Verify the fee before approving this registration"' : ''; ?> data-locked="<?php echo $feeRequiresVerification ? '1' : '0'; ?>">Approve</button>
                                     <button type="submit" name="status" value="denied" class="toggle-option deny <?php echo $status === 'denied' ? 'active' : ''; ?>">Deny</button>
                                 </form>
                                 <?php if ($status === 'pending'): ?><span class="pending-label">Pending</span><?php endif; ?>
+                                <?php if ($feeRequiresVerification): ?><span class="pending-label">Fee verification required</span><?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>
@@ -260,6 +264,7 @@ document.addEventListener('DOMContentLoaded', function () {
         row.dataset.approvalStatus = status;
         row.querySelectorAll('.toggle-option').forEach(function (button) {
             button.classList.toggle('active', button.value === status);
+            button.disabled = button.value === 'approved' && row.dataset.feeRequiresVerification === '1';
         });
         var pendingLabel = row.querySelector('.pending-label');
         if (pendingLabel) pendingLabel.remove();
@@ -303,6 +308,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 if (result.action === 'set_all') {
                     document.querySelectorAll('[data-approval-status]').forEach(function (row) {
+                        if (result.status === 'approved' && row.dataset.feeRequiresVerification === '1') return;
                         updateRow(row, result.status);
                     });
                 } else {
@@ -313,7 +319,9 @@ document.addEventListener('DOMContentLoaded', function () {
             } catch (error) {
                 showMessage(error.message || 'Unable to update the registration status.', 'error');
             } finally {
-                buttons.forEach(function (button) { button.disabled = false; });
+                buttons.forEach(function (button) {
+                    button.disabled = button.dataset.locked === '1';
+                });
             }
         });
     });

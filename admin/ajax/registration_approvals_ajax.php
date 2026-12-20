@@ -59,6 +59,10 @@ try {
     } elseif ($action === 'set_all') {
         $updated = setAllRegistrationApprovals($pdo, $eventId, $status, $reviewedByUserId, $reviewedBy);
         $message = $updated . ' registration(s) updated.';
+        $skipped = $status === 'approved' ? countUnverifiedPaidRegistrations($pdo, $eventId) : 0;
+        if ($skipped > 0) {
+            $message .= ' ' . $skipped . ' paid registration(s) still need fee verification.';
+        }
     } else {
         throw new InvalidArgumentException('Invalid approval action.');
     }

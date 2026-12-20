@@ -14,6 +14,10 @@ if (!($_SESSION['admin_authenticated'] ?? false)) {
     exit;
 }
 
+if (empty($_SESSION['event_pass_settings_csrf'])) {
+    $_SESSION['event_pass_settings_csrf'] = bin2hex(random_bytes(24));
+}
+
 function ensureQrDirectory(): string
 {
     $directory = __DIR__ . '/../assets/images/QR';
@@ -260,7 +264,7 @@ function ensureQrSettings(PDO $pdo): void
         ['whatsapp_template_name', 'text', '', 'Approved WhatsApp template name sent in the provider API text field.'],
         ['whatsapp_priority', 'text', 'wa', 'WhatsApp message priority parameter.'],
         ['whatsapp_stype', 'text', 'normal', 'WhatsApp message type parameter.'],
-        ['whatsapp_params', 'text', '', 'Optional comma-separated template values in the exact order approved by WhatsApp. Supports {{name}}, {{event_title}}, {{pass_code}}, and {{message}}.'],
+        ['whatsapp_params', 'text', '', 'Optional comma-separated template values in the exact order approved by WhatsApp. Supports {{name}}, {{event_title}}, {{registration_id}}, {{pass_code}}, and {{message}}.'],
         ['whatsapp_htype', 'text', 'image', 'WhatsApp htype parameter.'],
         ['whatsapp_image_url', 'text', '', 'Fallback media URL for WhatsApp features other than Event Pass delivery.'],
         ['mail_from', 'text', ''],
@@ -283,6 +287,100 @@ function ensureQrSettings(PDO $pdo): void
             ]);
         }
     }
+}
+
+function ensureEventPassDeliverySettings(PDO $pdo): void
+{
+    $columns = [
+        'event_pass_email_enabled' => 'TINYINT(1) NOT NULL DEFAULT 1',
+        'event_pass_whatsapp_enabled' => 'TINYINT(1) NOT NULL DEFAULT 1',
+        'event_pass_whatsapp_template' => 'VARCHAR(255) NULL',
+        'event_pass_email_template' => 'TEXT NULL',
+    ];
+    $check = $pdo->prepare(
+        'SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME = :column_name'
+    );
+    foreach ($columns as $column => $definition) {
+        $check->execute([':table_name' => 'events', ':column_name' => $column]);
+        if ((int) $check->fetchColumn() === 0) {
+            $pdo->exec('ALTER TABLE events ADD COLUMN ' . $column . ' ' . $definition);
+        }
+    }
+}
+
+function getEventPassDeliverySettings(PDO $pdo, int $eventId): ?array
+{
+    $statement = $pdo->prepare(<<<'SQL'
+        SELECT event_pass_email_enabled, event_pass_whatsapp_enabled,
+               event_pass_whatsapp_template, event_pass_email_template
+        FROM events WHERE event_id = :event_id LIMIT 1
+SQL);
+    $statement->execute([':event_id' => $eventId]);
+    $settings = $statement->fetch();
+    return $settings ?: null;
+}
+
+function saveEventPassDeliverySettings(PDO $pdo, int $eventId, array $data, string $globalWhatsappTemplate): void
+{
+    $settings = getEventPassDeliverySettings($pdo, $eventId);
+    if ($eventId <= 0 || $settings === null) {
+        throw new InvalidArgumentException('Select a valid event before saving Event Pass settings.');
+    }
+    foreach (['event_pass_whatsapp_template', 'event_pass_email_template'] as $field) {
+        if (!is_scalar($data[$field] ?? '')) {
+            throw new InvalidArgumentException('Enter valid Event Pass message templates.');
+        }
+    }
+
+    $whatsappEnabled = !empty($data['event_pass_whatsapp_enabled']) ? 1 : 0;
+    $emailEnabled = !empty($data['event_pass_email_enabled']) ? 1 : 0;
+    $whatsappTemplate = trim((string) ($data['event_pass_whatsapp_template'] ?? ''));
+    $emailTemplate = (string) ($data['event_pass_email_template'] ?? '');
+    if ($whatsappEnabled && $whatsappTemplate === '' && trim($globalWhatsappTemplate) === '') {
+        throw new InvalidArgumentException('Enter an approved WhatsApp template name or configure one in Admin Settings.');
+    }
+    if (strlen($whatsappTemplate) > 255) {
+        throw new InvalidArgumentException('The WhatsApp template name must be 255 characters or fewer.');
+    }
+    if ($emailEnabled && trim($emailTemplate) === '') {
+        throw new InvalidArgumentException('Enter an email message format or turn email off.');
+    }
+    if (strlen($emailTemplate) > 20000) {
+        throw new InvalidArgumentException('The email message format must be 20,000 characters or fewer.');
+    }
+
+    $statement = $pdo->prepare(<<<'SQL'
+        UPDATE events
+        SET event_pass_email_enabled = :email_enabled,
+            event_pass_whatsapp_enabled = :whatsapp_enabled,
+            event_pass_whatsapp_template = :whatsapp_template,
+            event_pass_email_template = :email_template
+        WHERE event_id = :event_id
+SQL);
+    $statement->execute([
+        ':email_enabled' => $emailEnabled,
+        ':whatsapp_enabled' => $whatsappEnabled,
+        ':whatsapp_template' => $whatsappTemplate !== '' ? $whatsappTemplate : null,
+        ':email_template' => trim($emailTemplate) !== '' ? $emailTemplate : null,
+        ':event_id' => $eventId,
+    ]);
+}
+
+function buildEventPassMessageBody(string $template, array $registration, string $passCode): string
+{
+    $candidateName = trim((string) ($registration['name'] ?? 'Participant')) ?: 'Participant';
+    $hasPassCodePlaceholder = strpos($template, '{{pass_code}}') !== false;
+    $body = strtr($template, [
+        '{{candidate_name}}' => $candidateName,
+        '{{name}}' => $candidateName,
+        '{{event_title}}' => trim((string) ($registration['event_title'] ?? 'the event')),
+        '{{registration_id}}' => (string) (int) ($registration['registration_id'] ?? 0),
+        '{{pass_code}}' => $passCode,
+    ]);
+    if (!$hasPassCodePlaceholder) {
+        $body = rtrim($body) . "\n\nPass Code: " . $passCode;
+    }
+    return trim($body);
 }
 
 function getOrCreatePassCode(PDO $pdo, int $eventId, int $registrationId): string
@@ -491,6 +589,7 @@ function buildEventPassWhatsappParams(PDO $pdo, array $registration, string $pas
     return strtr($configuredParams, [
         '{{name}}' => formatWhatsappTemplateParameter((string) ($registration['name'] ?? '')),
         '{{event_title}}' => formatWhatsappTemplateParameter((string) ($registration['event_title'] ?? '')),
+        '{{registration_id}}' => formatWhatsappTemplateParameter((string) (int) ($registration['registration_id'] ?? 0)),
         '{{pass_code}}' => formatWhatsappTemplateParameter($passCode),
         '{{message}}' => formatWhatsappTemplateParameter($message),
     ]);
@@ -895,7 +994,8 @@ function sendWhatsappEventPassMessage(
     string $message,
     string $qrPublicUrl,
     ?int &$responseCode = null,
-    ?string &$errorMessage = null
+    ?string &$errorMessage = null,
+    ?string $templateNameOverride = null
 ): bool
 {
     $responseCode = null;
@@ -905,7 +1005,8 @@ function sendWhatsappEventPassMessage(
     $username = trim((string) getSettingValue($pdo, 'whatsapp_username', ''));
     $password = trim((string) getSettingValue($pdo, 'whatsapp_password', ''));
     $sender = trim((string) getSettingValue($pdo, 'whatsapp_sender', ''));
-    $templateName = trim((string) getSettingValue($pdo, 'whatsapp_template_name', ''));
+    $templateName = trim((string) ($templateNameOverride ?? ''))
+        ?: trim((string) getSettingValue($pdo, 'whatsapp_template_name', ''));
 
     if ($apiUrl === '' || $username === '' || $password === '' || $sender === '') {
         $errorMessage = 'WhatsApp gateway URL, username, password, or sender ID is not configured.';
@@ -974,9 +1075,14 @@ $eventPassTabCounts = [
     'email_sent' => 0,
     'whatsapp_sent' => 0,
 ];
-$selectedEventId = 0;
+$selectedEventId = (int) ($_POST['event_id'] ?? $_GET['event'] ?? 0);
 $selectedTableTab = normalizeEventPassTableTab((string) ($_POST['active_tab'] ?? $_GET['tab'] ?? 'total'));
-$messageBody = "Dear Educator,\nGreetings!\nPlease find attached your unique Event Pass. Kindly download it and present it at the Registration Desk on the day of the event to mark your attendance.\nWe look forward to welcoming you to the event.\nThanks";
+$defaultMessageBody = "Dear Educator,\nGreetings!\nPlease find attached your unique Event Pass. Kindly download it and present it at the Registration Desk on the day of the event to mark your attendance.\nWe look forward to welcoming you to the event.\nThanks";
+$messageBody = $defaultMessageBody;
+$eventPassSettings = null;
+$settingsOpen = false;
+$globalWhatsappTemplateName = '';
+$selectedEventTitle = '';
 $adminError = (string) ($_SESSION['admin_error'] ?? '');
 $adminSuccess = $_SESSION['admin_success'] ?? '';
 unset($_SESSION['admin_error'], $_SESSION['admin_success']);
@@ -986,16 +1092,63 @@ try {
     ensureSettingsTable($pdo);
     ensureQrSettings($pdo);
     ensureRegistrationApprovalStorage($pdo);
+    ensureEventPassDeliverySettings($pdo);
     ensureEventPassHistoryTable($pdo);
     $events = getAllEvents($pdo);
+    foreach ($events as $event) {
+        if ((int) $event['event_id'] === $selectedEventId) {
+            $selectedEventTitle = (string) $event['event_title'];
+            break;
+        }
+    }
+    $globalWhatsappTemplateName = trim((string) getSettingValue($pdo, 'whatsapp_template_name', ''));
+    if ($selectedEventId > 0) {
+        $eventPassSettings = getEventPassDeliverySettings($pdo, $selectedEventId);
+        $savedEmailTemplate = trim((string) ($eventPassSettings['event_pass_email_template'] ?? ''));
+        if ($savedEmailTemplate !== '') {
+            $messageBody = $savedEmailTemplate;
+        }
+    }
 } catch (PDOException $exception) {
     $adminError = 'Database connection failed: ' . $exception->getMessage();
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save_event_pass_settings' && $pdo !== null) {
+    try {
+        $csrfToken = (string) ($_SESSION['event_pass_settings_csrf'] ?? '');
+        if ($csrfToken === '' || !hash_equals($csrfToken, (string) ($_POST['csrf_token'] ?? ''))) {
+            throw new InvalidArgumentException('Your request could not be verified. Refresh the page and try again.');
+        }
+        saveEventPassDeliverySettings($pdo, $selectedEventId, $_POST, $globalWhatsappTemplateName);
+        $_SESSION['admin_success'] = 'Event Pass delivery settings saved.';
+        header('Location: ' . buildEventPassPageUrl($selectedEventId, $selectedTableTab));
+        exit;
+    } catch (InvalidArgumentException $exception) {
+        $adminError = $exception->getMessage();
+        $settingsOpen = true;
+        $eventPassSettings = [
+            'event_pass_email_enabled' => !empty($_POST['event_pass_email_enabled']) ? 1 : 0,
+            'event_pass_whatsapp_enabled' => !empty($_POST['event_pass_whatsapp_enabled']) ? 1 : 0,
+            'event_pass_whatsapp_template' => is_scalar($_POST['event_pass_whatsapp_template'] ?? '') ? (string) $_POST['event_pass_whatsapp_template'] : '',
+            'event_pass_email_template' => is_scalar($_POST['event_pass_email_template'] ?? '') ? (string) $_POST['event_pass_email_template'] : '',
+        ];
+        $messageBody = (string) ($eventPassSettings['event_pass_email_template'] ?? $defaultMessageBody);
+    } catch (PDOException $exception) {
+        $adminError = 'Unable to save Event Pass settings: ' . $exception->getMessage();
+        $settingsOpen = true;
+        $eventPassSettings = [
+            'event_pass_email_enabled' => !empty($_POST['event_pass_email_enabled']) ? 1 : 0,
+            'event_pass_whatsapp_enabled' => !empty($_POST['event_pass_whatsapp_enabled']) ? 1 : 0,
+            'event_pass_whatsapp_template' => is_scalar($_POST['event_pass_whatsapp_template'] ?? '') ? (string) $_POST['event_pass_whatsapp_template'] : '',
+            'event_pass_email_template' => is_scalar($_POST['event_pass_email_template'] ?? '') ? (string) $_POST['event_pass_email_template'] : '',
+        ];
+        $messageBody = (string) ($eventPassSettings['event_pass_email_template'] ?? $defaultMessageBody);
+    }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
     $selectedEventId = (int) ($_POST['event_id'] ?? 0);
-    $messageBody = trim((string) ($_POST['message_body'] ?? $messageBody));
 
     $bulkActions = ['generate_qr', 'generate_qr_all', 'send_email', 'send_email_all', 'ajax_send_email', 'send_whatsapp', 'send_whatsapp_all', 'ajax_send_whatsapp'];
     if (in_array($action, $bulkActions, true)) {
@@ -1036,6 +1189,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit;
         }
     } elseif ($action === 'send_email' || $action === 'send_email_all' || $action === 'ajax_send_email') {
+        if (empty($eventPassSettings['event_pass_email_enabled'])) {
+            $message = 'Email delivery is disabled for this event.';
+            if ($action === 'ajax_send_email') {
+                sendJsonResponse(['success' => false, 'message' => $message], 403);
+            }
+            $_SESSION['admin_error'] = $message;
+            header('Location: ' . buildEventPassPageUrl($selectedEventId, $selectedTableTab));
+            exit;
+        }
         if ($action === 'ajax_send_email' && !isAjaxRequest()) {
             sendJsonResponse(['success' => false, 'message' => 'AJAX requests only.'], 405);
         }
@@ -1093,7 +1255,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 continue;
             }
             $subject = 'Your Event Pass for ' . (string) ($registration['event_title'] ?? ('event #' . $eventId));
-            $body = $messageBody . "\n\nPass Code: " . $passCode;
+            $body = buildEventPassMessageBody($messageBody, $registration, $passCode);
             $deliveryError = '';
             if (sendEmailWithAttachment($pdo, $to, $subject, $body, $qrPath, $deliveryError)) {
                 $sent++;
@@ -1145,6 +1307,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: ' . buildEventPassPageUrl($selectedEventId, $selectedTableTab));
         exit;
     } elseif ($action === 'send_whatsapp' || $action === 'send_whatsapp_all' || $action === 'ajax_send_whatsapp') {
+        if (empty($eventPassSettings['event_pass_whatsapp_enabled'])) {
+            $message = 'WhatsApp delivery is disabled for this event.';
+            if ($action === 'ajax_send_whatsapp') {
+                sendJsonResponse(['success' => false, 'message' => $message], 403);
+            }
+            $_SESSION['admin_error'] = $message;
+            header('Location: ' . buildEventPassPageUrl($selectedEventId, $selectedTableTab));
+            exit;
+        }
         if ($action === 'ajax_send_whatsapp' && !isAjaxRequest()) {
             sendJsonResponse(['success' => false, 'message' => 'AJAX requests only.'], 405);
         }
@@ -1175,7 +1346,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $registrationId = (int) $registration['registration_id'];
             $passCode = getOrCreatePassCode($pdo, $eventId, $registrationId);
             $qrPath = buildQrFilePath($eventId, $registrationId);
-            $body = $messageBody . "\n\nPass Code: " . $passCode;
+            $body = buildEventPassMessageBody($messageBody, $registration, $passCode);
             $relativeQrPath = ensureRegistrationQrCode($pdo, $eventId, $registrationId);
             if ($relativeQrPath === null) {
                 $whatsappErrors[] = 'Registration #' . $registrationId . ': Event Pass generation failed.';
@@ -1237,7 +1408,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $whatsappResponseCode = null;
             $deliveryError = '';
-            if (sendWhatsappEventPassMessage($pdo, $to, $registration, $passCode, $body, $qrPublicUrl, $whatsappResponseCode, $deliveryError)) {
+            if (sendWhatsappEventPassMessage(
+                $pdo,
+                $to,
+                $registration,
+                $passCode,
+                $body,
+                $qrPublicUrl,
+                $whatsappResponseCode,
+                $deliveryError,
+                (string) ($eventPassSettings['event_pass_whatsapp_template'] ?? '')
+            )) {
                 $sent++;
                 recordEventPassHistory($pdo, [
                     'event_id' => $eventId,
@@ -1336,6 +1517,7 @@ function getRegistrationById(PDO $pdo, int $registrationId): ?array
         INNER JOIN events e ON e.event_id = er.event_id
         WHERE er.registration_id = :registration_id
           AND er.approval_status = 'approved'
+          AND (er.registration_fee <= 0 OR er.fee_verification_status = 'verified')
         LIMIT 1
 SQL);
     $statement->execute([':registration_id' => $registrationId]);
@@ -1351,6 +1533,7 @@ function getRegistrationsForEvent(PDO $pdo, int $eventId): array
         INNER JOIN events e ON e.event_id = er.event_id
         WHERE er.event_id = :event_id
           AND er.approval_status = 'approved'
+          AND (er.registration_fee <= 0 OR er.fee_verification_status = 'verified')
         ORDER BY er.registration_id ASC
 SQL);
     $statement->execute([':event_id' => $eventId]);
@@ -1371,8 +1554,50 @@ ob_start();
             <h2>Event Pass Manager</h2>
             <p>Generate secure passes and deliver them to approved registered candidates.</p>
         </div>
-        <div class="qr-intro-icon" aria-hidden="true">
-            <span></span><span></span><span></span><span></span>
+        <div class="qr-intro-actions">
+            <details class="event-pass-settings" <?php echo $settingsOpen ? 'open' : ''; ?>>
+                <summary aria-label="Event Pass delivery settings" title="Event Pass delivery settings"><span aria-hidden="true">⚙</span> Settings</summary>
+                <?php if ($selectedEventId > 0 && $eventPassSettings !== null): ?>
+                    <form method="post" class="event-pass-settings-form">
+                        <input type="hidden" name="action" value="save_event_pass_settings">
+                        <input type="hidden" name="event_id" value="<?php echo (int) $selectedEventId; ?>">
+                        <input type="hidden" name="active_tab" value="<?php echo htmlspecialchars($selectedTableTab, ENT_QUOTES, 'UTF-8'); ?>">
+                        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['event_pass_settings_csrf'], ENT_QUOTES, 'UTF-8'); ?>">
+                        <p class="event-pass-settings-context">Saved for <strong><?php echo htmlspecialchars($selectedEventTitle, ENT_QUOTES, 'UTF-8'); ?></strong> only. Select another event to edit its settings.</p>
+                        <fieldset>
+                            <legend>Delivery channels</legend>
+                            <label><input type="checkbox" name="event_pass_whatsapp_enabled" value="1" <?php echo !empty($eventPassSettings['event_pass_whatsapp_enabled']) ? 'checked' : ''; ?>> WhatsApp</label>
+                            <label><input type="checkbox" name="event_pass_email_enabled" value="1" <?php echo !empty($eventPassSettings['event_pass_email_enabled']) ? 'checked' : ''; ?>> Email</label>
+                        </fieldset>
+                        <label for="event-pass-whatsapp-template">WhatsApp template name</label>
+                        <input id="event-pass-whatsapp-template" name="event_pass_whatsapp_template" type="text" maxlength="255" value="<?php echo htmlspecialchars((string) ($eventPassSettings['event_pass_whatsapp_template'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>">
+                        <small>Enter the approved provider template name. Leave blank to use the global template from Admin Settings. Set its parameter order in Admin Settings under whatsapp_params.</small>
+                        <label for="event-pass-email-template">Email message format</label>
+                        <textarea id="event-pass-email-template" name="event_pass_email_template" rows="8" maxlength="20000"><?php echo htmlspecialchars((string) ($eventPassSettings['event_pass_email_template'] ?? '') !== '' ? (string) $eventPassSettings['event_pass_email_template'] : $defaultMessageBody, ENT_QUOTES, 'UTF-8'); ?></textarea>
+                        <small>Placeholders: {{candidate_name}}, {{name}}, {{event_title}}, {{registration_id}}, {{pass_code}}.</small>
+                        <button type="submit" class="qr-button qr-button-primary">Save settings</button>
+                    </form>
+                <?php elseif ($selectedEventId > 0): ?>
+                    <div class="event-pass-settings-form">
+                        <p>Settings could not be loaded for this event. Refresh the page and try again.</p>
+                    </div>
+                <?php else: ?>
+                    <form method="post" class="event-pass-settings-form">
+                        <input type="hidden" name="action" value="load_event">
+                        <label for="event-pass-settings-event">Select an event to configure</label>
+                        <select id="event-pass-settings-event" name="event_id" required>
+                            <option value="">Choose an event</option>
+                            <?php foreach ($events as $event): ?>
+                                <option value="<?php echo (int) $event['event_id']; ?>"><?php echo htmlspecialchars((string) $event['event_title'], ENT_QUOTES, 'UTF-8'); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="submit" class="qr-button qr-button-primary">Load event settings</button>
+                    </form>
+                <?php endif; ?>
+            </details>
+            <div class="qr-intro-icon" aria-hidden="true">
+                <span></span><span></span><span></span><span></span>
+            </div>
         </div>
     </div>
 
@@ -1399,17 +1624,10 @@ ob_start();
             <input type="hidden" name="event_id" value="<?php echo (int) $selectedEventId; ?>">
             <input type="hidden" id="event-pass-active-tab" name="active_tab" value="<?php echo htmlspecialchars($selectedTableTab, ENT_QUOTES, 'UTF-8'); ?>">
 
-            <div class="qr-compose">
-                <div class="qr-field">
-                    <label for="message_body">Delivery message</label>
-                    <textarea id="message_body" name="message_body" rows = 10><?php echo htmlspecialchars((string) $messageBody, ENT_QUOTES, 'UTF-8'); ?></textarea>
-
-                </div>
-                <div class="qr-stats">
-                    <span>Approved registrations</span>
-                    <strong><?php echo count($registrations); ?></strong>
-                    <small>for the selected event</small>
-                </div>
+            <div class="qr-stats qr-stats-compact">
+                <span>Approved registrations</span>
+                <strong><?php echo count($registrations); ?></strong>
+                <small>for the selected event</small>
             </div>
 
             <div class="qr-action-bar">
@@ -1418,16 +1636,20 @@ ob_start();
                     <button type="submit" class="qr-button qr-button-primary" name="action" value="generate_qr">Selected</button>
                     <button type="submit" class="qr-button qr-button-light" name="action" value="generate_qr_all">All</button>
                 </div>
-                <div class="qr-action-group">
-                    <span>Email</span>
-                    <button type="submit" class="qr-button qr-button-light" name="action" value="send_email">Selected</button>
-                    <button type="submit" class="qr-button qr-button-light" name="action" value="send_email_all">All</button>
-                </div>
-                <div class="qr-action-group">
-                    <span>WhatsApp</span>
-                    <button type="submit" class="qr-button qr-button-light" name="action" value="send_whatsapp">Selected</button>
-                    <button type="submit" class="qr-button qr-button-light" name="action" value="send_whatsapp_all">All</button>
-                </div>
+                <?php if (!empty($eventPassSettings['event_pass_email_enabled'])): ?>
+                    <div class="qr-action-group">
+                        <span>Email</span>
+                        <button type="submit" class="qr-button qr-button-light" name="action" value="send_email">Selected</button>
+                        <button type="submit" class="qr-button qr-button-light" name="action" value="send_email_all">All</button>
+                    </div>
+                <?php endif; ?>
+                <?php if (!empty($eventPassSettings['event_pass_whatsapp_enabled'])): ?>
+                    <div class="qr-action-group">
+                        <span>WhatsApp</span>
+                        <button type="submit" class="qr-button qr-button-light" name="action" value="send_whatsapp">Selected</button>
+                        <button type="submit" class="qr-button qr-button-light" name="action" value="send_whatsapp_all">All</button>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <div class="qr-table-heading">
@@ -1531,8 +1753,8 @@ ob_start();
                                     </td>
                                     <td><?php echo htmlspecialchars($historyText, ENT_QUOTES, 'UTF-8'); ?></td>
                                     <td>
-                                        <button type="button" class="qr-button qr-button-secondary ajax-qr-send" data-action="ajax_send_email" data-registration-id="<?php echo $registrationId; ?>">Email</button>
-                                        <button type="button" class="qr-button qr-button-secondary ajax-qr-send" data-action="ajax_send_whatsapp" data-registration-id="<?php echo $registrationId; ?>">WhatsApp</button>
+                                        <?php if (!empty($eventPassSettings['event_pass_email_enabled'])): ?><button type="button" class="qr-button qr-button-secondary ajax-qr-send" data-action="ajax_send_email" data-registration-id="<?php echo $registrationId; ?>">Email</button><?php endif; ?>
+                                        <?php if (!empty($eventPassSettings['event_pass_whatsapp_enabled'])): ?><button type="button" class="qr-button qr-button-secondary ajax-qr-send" data-action="ajax_send_whatsapp" data-registration-id="<?php echo $registrationId; ?>">WhatsApp</button><?php endif; ?>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -1744,7 +1966,6 @@ ob_start();
                                 const registrationId = this.dataset.registrationId;
                                 const action = this.dataset.action;
                                 const eventId = workspaceForm.querySelector('input[name="event_id"]').value;
-                                const messageBody = workspaceForm.querySelector('textarea[name="message_body"]').value;
 
                                 if (!registrationId || !action || !eventId) {
                                     alert('Unable to send. Missing event or registration information.');
@@ -1758,7 +1979,6 @@ ob_start();
                                 const formData = new FormData();
                                 formData.append('action', action);
                                 formData.append('event_id', eventId);
-                                formData.append('message_body', messageBody);
                                 formData.append('registration_ids[]', registrationId);
                                 formData.append('active_tab', activeTab);
 
@@ -1801,6 +2021,23 @@ ob_start();
             <span>You’ll be able to generate and deliver attendee Event Passes here.</span>
         </div>
     <?php endif; ?>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            var settingsPanel = document.querySelector('.event-pass-settings');
+            if (!settingsPanel) return;
+
+            document.addEventListener('click', function (event) {
+                if (settingsPanel.open && !settingsPanel.contains(event.target)) {
+                    settingsPanel.open = false;
+                }
+            });
+            document.addEventListener('keydown', function (event) {
+                if (event.key === 'Escape' && settingsPanel.open) {
+                    settingsPanel.open = false;
+                }
+            });
+        });
+    </script>
 </div>
 <?php
 $content = (string) ob_get_clean();

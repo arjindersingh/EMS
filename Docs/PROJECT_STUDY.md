@@ -29,6 +29,7 @@ Administrative backend for event management and attendee operations:
 - **events_funcs.php** - Event helper functions (no side effects)
 - **registration.php** - Admin registration management
 - **registration_admin_funcs.php** - Registration helper functions
+- **registration_fee_verification.php** - Verify fees and configure event-specific WhatsApp/email notices
 - **registration_approvals.php** - Approve/deny registrations
 - **registration_approval_funcs.php** - Approval workflow functions
 - **registration_bulk_upload.php** - Bulk import registrations from file
@@ -39,7 +40,7 @@ Administrative backend for event management and attendee operations:
 - **event_itinerary_funcs.php** - Itinerary helper functions
 - **event_schedule.php** - Event schedule management
 - **event_schedule_funcs.php** - Schedule helpers
-- **event_pass.php** - Digital pass generation (QR codes)
+- **event_pass.php** - Digital pass generation and per-event WhatsApp/email delivery settings
 - **attendance_view.php** - View attendance records
 - **attendance_reports.php** - Generate attendance reports
 - **attendee_list.php** - List all event attendees
@@ -55,6 +56,7 @@ Administrative backend for event management and attendee operations:
 - **layout.php** - Admin page layout template
 - **ajax/** - AJAX endpoints for dynamic operations
   - **registration_approvals_ajax.php** - AJAX handlers for approvals
+  - **registration_fee_verification_ajax.php** - Fee verification and confirmation notifications
 
 #### `/api/`
 RESTful API for external integrations (token-based auth):
