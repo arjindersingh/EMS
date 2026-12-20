@@ -27,7 +27,7 @@ jobs:
           port: 21
 
           local-dir: ./
-          server-dir: /carnival.ct.ws/htdocs/
+          server-dir: /ihgi.ct.ws/htdocs/
 
           exclude: |
             **/.git*

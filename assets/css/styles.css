@@ -4570,6 +4570,11 @@ td {
     font-size: 1.15rem;
 }
 
+.registration-additional-section h2 span {
+    font-size: .85em;
+    font-weight: 500;
+}
+
 .registration-user-fields-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

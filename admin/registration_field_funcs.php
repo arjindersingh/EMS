@@ -179,7 +179,7 @@ function validateEventRegistrationFieldInput(array $data, array $files, array $s
     return $data;
 }
 
-function renderEventRegistrationFields(array $options, array $settings, array $values = [], bool $allowCamera = true): void
+function renderEventRegistrationFields(array $options, array $settings, array $values = [], bool $allowCamera = true, bool $showAdditionalFieldsExpanded = false): void
 {
     $definitions = getEventRegistrationFieldDefinitions();
     $basicFields = [];
@@ -250,14 +250,23 @@ function renderEventRegistrationFields(array $options, array $settings, array $v
         </section>
     <?php endif; ?>
     <?php if ($additionalFields): ?>
-        <details class="registration-additional-details"<?php echo $requiredAdditionalFields ? ' open' : ''; ?>>
-            <summary>Additional Information<?php echo $requiredAdditionalFields ? ' (required fields inside)' : ' (optional)'; ?></summary>
+        <?php if ($showAdditionalFieldsExpanded): ?>
+            <section class="registration-user-section registration-additional-section">
+                <h2>Additional Information <span><?php echo $requiredAdditionalFields ? '(required fields inside)' : '(optional)'; ?></span></h2>
+        <?php else: ?>
+            <details class="registration-additional-details"<?php echo $requiredAdditionalFields ? ' open' : ''; ?>>
+                <summary>Additional Information<?php echo $requiredAdditionalFields ? ' (required fields inside)' : ' (optional)'; ?></summary>
+        <?php endif; ?>
             <div class="registration-user-fields-grid">
                 <?php foreach ($additionalFields as $field): ?>
                     <?php $renderField($field); ?>
                 <?php endforeach; ?>
             </div>
-        </details>
+        <?php if ($showAdditionalFieldsExpanded): ?>
+            </section>
+        <?php else: ?>
+            </details>
+        <?php endif; ?>
     <?php endif; ?>
     <?php
 }

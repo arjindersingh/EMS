@@ -569,11 +569,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['registration_action'] ?? '
         <form method="get" class="event-select-form">
             <table class="event-select-table">
                 <tr>
-                    <td class="event-title-column">
-                        <h1>Register for Event</h1>
-                    </td>
 
-                    <td class="event-label-column">
+
+                    <td class="event-label-form">
                         <label for="event_id">
                             Choose event to register
                         </label>
@@ -694,7 +692,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['registration_action'] ?? '
                     <div class="event-detail-table-wrapper">
                         <table class="event-detail-table">
                             <tr>
-                                <th colspan=4>Event Details
+                                <th colspan=6>Event Details
                                     (<strong>Registration Window:</strong>
                                     <?php if (!empty($eventSchedule)): ?>
                                         <?php echo htmlspecialchars(date('d M, y', strtotime($eventSchedule['schedule_start_date'])), ENT_QUOTES, 'UTF-8'); ?>
@@ -704,12 +702,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['registration_action'] ?? '
                                         Closed
                                     <?php endif; ?>)
                                 </th>
-                            </tr>
+                            
                             <tr class="field-heading">
                                 <th>Title</th>
                                 <th>Theme</th>
                                 <th>Type</th>
-                                <th>Status</th>
+                                <th colspan="2">Date(s)</th>
+                                <th colspan="2">Venue</th>
+                                <th colspan="4">Registration Fee</th>
                             </tr>
 
                             <tr>
@@ -726,19 +726,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['registration_action'] ?? '
                                     <?php echo $escape($event['event_type'] ?? ''); ?>
                                 </td>
 
-                                <td>
-                                    <span class="event-status event-status-<?php echo $statusClass; ?>">
-                                        <?php echo $escape($eventStatus); ?>
-                                    </span>
-                                </td>
-                            </tr>
-
-                            <tr class="field-heading">
-                                <th colspan="2">Date(s)</th>
-                                <th colspan="2">Venue</th>
-                            </tr>
-
-                            <tr>
+                                
+                            
+                           
+                         
                                 <td colspan="2">
                                     <?php echo $eventDate; ?>
                                 </td>
@@ -746,12 +737,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['registration_action'] ?? '
                                 <td colspan="2">
                                     <?php echo $escape($event['venue_name'] ?? ''); ?>
                                 </td>
-                            </tr>
+
                             <?php if (!empty($eventSchedule)): ?>
-                                <tr class="field-heading">
-                                    <th colspan="4">Registration Fee</th>
-                                </tr>
-                                <tr>
+
                                     <td colspan="4">
                                         <?php echo (float) $applicableRegistrationFee > 0
                                             ? '₹' . htmlspecialchars(number_format((float) $applicableRegistrationFee, 2), ENT_QUOTES, 'UTF-8')
@@ -780,7 +768,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['registration_action'] ?? '
                 <input type="hidden" name="event_id" value="<?php echo (int) $event['event_id']; ?>">
                 <input type="hidden" name="schedule_id" value="<?php echo (int) $eventSchedule['schedule_id']; ?>">
 
-                <?php renderEventRegistrationFields($registrationOptions, $registrationFieldSettings, $_POST); ?>
+                <?php renderEventRegistrationFields($registrationOptions, $registrationFieldSettings, $_POST, true, true); ?>
 
                 <?php renderEventAccompanistFields($event, $registrationOptions, $_POST, $applicableRegistrationFee); ?>
 
