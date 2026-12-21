@@ -22,6 +22,7 @@ $eventSchedules = [];
 $postedScheduleFeeEnabled = [];
 $postedScheduleFeeAmounts = [];
 $hasPostedScheduleFees = false;
+$initialScheduleEnabled = false;
 $accompanistsMaxCountError = '';
 $accompanistsFeeError = '';
 $paymentMethodError = '';
@@ -69,6 +70,13 @@ $eventFormData = [
     'registration_file_enabled' => 0,
     'registration_file_path' => '',
     'registration_file_name' => '',
+];
+$initialScheduleData = [
+    'schedule_start_date' => '',
+    'schedule_end_date' => '',
+    'schedule_description' => '',
+    'registration_fee_enabled' => 0,
+    'registration_fee' => $eventFormData['registration_fee'],
 ];
 
 try {
@@ -136,8 +144,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'registration_whatsapp_template' => trim((string) ($_POST['registration_whatsapp_template'] ?? '')),
             'registration_file_enabled' => !empty($_POST['registration_file_enabled']) ? 1 : 0,
         ];
+        $initialScheduleEnabled = !empty($_POST['initial_schedule_enabled']);
+        $postedInitialSchedule = $_POST['initial_schedule'] ?? [];
+        $initialScheduleData['registration_fee'] = $eventFormData['registration_fee'];
+        $initialScheduleData['registration_fee_enabled'] = (float) $eventFormData['registration_fee'] > 0 ? 1 : 0;
+        if (is_array($postedInitialSchedule)) {
+            foreach (['schedule_start_date', 'schedule_end_date', 'schedule_description', 'registration_fee', 'registration_fee_enabled'] as $field) {
+                if (is_scalar($postedInitialSchedule[$field] ?? null)) {
+                    $initialScheduleData[$field] = trim((string) $postedInitialSchedule[$field]);
+                }
+            }
+            if ($initialScheduleEnabled) {
+                $initialScheduleData['registration_fee_enabled'] = !empty($postedInitialSchedule['registration_fee_enabled']) ? 1 : 0;
+            }
+        }
 
         try {
+            $initialScheduleToSave = null;
+            $initialScheduleToggle = $_POST['initial_schedule_enabled'] ?? null;
+            if ($initialScheduleToggle !== null && (!is_scalar($initialScheduleToggle) || (string) $initialScheduleToggle !== '1')) {
+                throw new InvalidArgumentException('The initial registration schedule setting is invalid.');
+            }
+            $initialScheduleEnabled = $initialScheduleToggle !== null;
+            if ($initialScheduleEnabled) {
+                if (!is_array($postedInitialSchedule)) {
+                    throw new InvalidArgumentException('Enter valid initial registration schedule details.');
+                }
+                foreach (['schedule_start_date', 'schedule_end_date', 'schedule_description', 'registration_fee', 'registration_fee_enabled'] as $field) {
+                    if (isset($postedInitialSchedule[$field]) && !is_scalar($postedInitialSchedule[$field])) {
+                        throw new InvalidArgumentException('Enter valid initial registration schedule details.');
+                    }
+                }
+                $scheduleStartDate = trim((string) ($postedInitialSchedule['schedule_start_date'] ?? ''));
+                $scheduleEndDate = trim((string) ($postedInitialSchedule['schedule_end_date'] ?? ''));
+                $scheduleStart = $scheduleStartDate !== ''
+                    ? DateTimeImmutable::createFromFormat('!Y-m-d', $scheduleStartDate)
+                    : false;
+                $scheduleEnd = $scheduleEndDate !== ''
+                    ? DateTimeImmutable::createFromFormat('!Y-m-d', $scheduleEndDate)
+                    : false;
+                if ($scheduleStart === false || $scheduleStart->format('Y-m-d') !== $scheduleStartDate) {
+                    throw new InvalidArgumentException('Provide a valid start date for the initial registration schedule.');
+                }
+                if ($scheduleEndDate !== '' && ($scheduleEnd === false || $scheduleEnd->format('Y-m-d') !== $scheduleEndDate)) {
+                    throw new InvalidArgumentException('Provide a valid end date for the initial registration schedule.');
+                }
+                if ($scheduleEnd !== false && $scheduleEnd < $scheduleStart) {
+                    throw new InvalidArgumentException('The initial registration schedule end date cannot be before its start date.');
+                }
+                $initialScheduleFeeEnabled = !empty($postedInitialSchedule['registration_fee_enabled']) ? 1 : 0;
+                $initialScheduleToSave = [
+                    'schedule_start_date' => $scheduleStartDate,
+                    'schedule_end_date' => $scheduleEndDate,
+                    'schedule_description' => trim((string) ($postedInitialSchedule['schedule_description'] ?? '')),
+                    'registration_fee_enabled' => $initialScheduleFeeEnabled,
+                    'registration_fee' => normalizeScheduleRegistrationFee(
+                        $postedInitialSchedule['registration_fee'] ?? '',
+                        $initialScheduleFeeEnabled === 1
+                    ),
+                ];
+            }
+
             $registrationFieldSettings = normalizeEventRegistrationFieldSettings(
                 $postedRegistrationFieldEnabled,
                 $postedRegistrationFieldRequired
@@ -185,7 +252,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                 }
             }
-            $savedEventId = saveEvent($pdo, $eventFormData);
+            $pdo->beginTransaction();
+            try {
+                $savedEventId = saveEvent($pdo, $eventFormData);
+                if ($initialScheduleToSave !== null) {
+                    $initialScheduleToSave['event_id'] = $savedEventId;
+                    $initialScheduleToSave['schedule_id'] = 0;
+                    saveEventSchedule($pdo, $initialScheduleToSave);
+                }
+                $pdo->commit();
+            } catch (Throwable $exception) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $exception;
+            }
             saveEventPaymentMethodSettings($pdo, $savedEventId, $eventFormData, $_FILES['payment_qr'] ?? []);
             saveEventRegistrationFieldSettings($pdo, $savedEventId, $registrationFieldSettings);
             saveEventScheduleFees($pdo, $savedEventId, $scheduleFeeIds, $postedScheduleFeeEnabled, $postedScheduleFeeAmounts);
@@ -195,8 +276,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $eventFormData,
                 $_FILES['registration_info_file'] ?? []
             );
-            $_SESSION['admin_success'] = $eventFormData['event_id'] > 0 ? 'Event updated successfully.' : 'Event created successfully.';
-            header('Location: ' . buildUrl('admin/create_event.php'));
+            $_SESSION['admin_success'] = $eventFormData['event_id'] > 0
+                ? 'Event updated successfully.'
+                : ($initialScheduleToSave !== null
+                    ? 'Event and initial registration schedule created successfully.'
+                    : 'Event created successfully.');
+            $redirectUrl = buildUrl('admin/create_event.php');
+            if ((int) $eventFormData['event_id'] > 0) {
+                $redirectUrl .= '?edit=' . $savedEventId;
+            }
+            header('Location: ' . $redirectUrl);
             exit;
         } catch (InvalidArgumentException $exception) {
             $message = $exception->getMessage();
@@ -216,6 +305,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $adminError = 'Unable to save event: ' . $exception->getMessage();
         } catch (RuntimeException $exception) {
             $adminError = $exception->getMessage();
+        } catch (Throwable $exception) {
+            $adminError = 'Unable to save event: ' . $exception->getMessage();
         }
     }
 }
@@ -488,7 +579,37 @@ ob_start();
                         <?php endif; ?>
                     </div>
                 <?php else: ?>
-                    <p class="small">Save the event before adding registration schedules.</p>
+                    <div class="event-report-table-wrap">
+                        <h3>Initial Registration Schedule</h3>
+                        <p class="small">Optionally create the first schedule now. It will be saved to the Event Registration Schedule Manager with the same dates, description, and fee settings.</p>
+                        <div class="form-group checkbox-group full-width">
+                            <input id="initial_schedule_enabled" type="checkbox" name="initial_schedule_enabled" value="1" <?php echo $initialScheduleEnabled ? 'checked' : ''; ?>>
+                            <label for="initial_schedule_enabled">Create an initial registration schedule with this event</label>
+                        </div>
+                        <fieldset id="initial-schedule-fields" class="form-grid" <?php echo $initialScheduleEnabled ? '' : 'disabled'; ?>>
+                            <div class="form-group">
+                                <label for="initial_schedule_start_date">Schedule Start Date</label>
+                                <input id="initial_schedule_start_date" name="initial_schedule[schedule_start_date]" type="date" value="<?php echo htmlspecialchars((string) $initialScheduleData['schedule_start_date'], ENT_QUOTES, 'UTF-8'); ?>" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="initial_schedule_end_date">Schedule End Date</label>
+                                <input id="initial_schedule_end_date" name="initial_schedule[schedule_end_date]" type="date" value="<?php echo htmlspecialchars((string) $initialScheduleData['schedule_end_date'], ENT_QUOTES, 'UTF-8'); ?>">
+                            </div>
+                            <div class="form-group full-width">
+                                <label for="initial_schedule_description">Schedule Description</label>
+                                <textarea id="initial_schedule_description" name="initial_schedule[schedule_description]"><?php echo htmlspecialchars((string) $initialScheduleData['schedule_description'], ENT_QUOTES, 'UTF-8'); ?></textarea>
+                            </div>
+                            <div class="form-group full-width">
+                                <label>
+                                    <input type="checkbox" name="initial_schedule[registration_fee_enabled]" value="1" data-initial-schedule-fee-toggle data-fee-toggle-touched="<?php echo $initialScheduleEnabled ? '1' : '0'; ?>" <?php echo !empty($initialScheduleData['registration_fee_enabled']) ? 'checked' : ''; ?>>
+                                    Use a schedule-specific fee (overrides the registration-period fee)
+                                </label>
+                                <label for="initial_schedule_fee">Registration Fee</label>
+                                <input id="initial_schedule_fee" name="initial_schedule[registration_fee]" type="number" min="0" max="99999999.99" step="0.01" data-fee-sync-target value="<?php echo htmlspecialchars((string) $initialScheduleData['registration_fee'], ENT_QUOTES, 'UTF-8'); ?>">
+                                <small>If unchecked, the event's registration-period fee applies during its date window; otherwise, this schedule is free.</small>
+                            </div>
+                        </fieldset>
+                    </div>
                 <?php endif; ?>
             </section>
 
@@ -821,17 +942,44 @@ ob_start();
             };
             setMatchingEndDate('start_date', 'end_date');
             setMatchingEndDate('registration_start_date', 'registration_end_date');
+            setMatchingEndDate('initial_schedule_start_date', 'initial_schedule_end_date');
+
+            const initialScheduleToggle = form.querySelector('#initial_schedule_enabled');
+            const initialScheduleFields = form.querySelector('#initial-schedule-fields');
+            const updateInitialScheduleFields = () => {
+                if (!initialScheduleToggle || !initialScheduleFields) return;
+                initialScheduleFields.disabled = !initialScheduleToggle.checked;
+            };
+            if (initialScheduleToggle && initialScheduleFields) {
+                initialScheduleToggle.addEventListener('change', updateInitialScheduleFields);
+                updateInitialScheduleFields();
+            }
 
             const defaultFee = form.querySelector('[data-fee-default]');
             const feeTargets = Array.from(form.querySelectorAll('[data-fee-sync-target]'));
+            const initialScheduleFeeToggle = form.querySelector('[data-initial-schedule-fee-toggle]');
+            let initialScheduleFeeToggleChanged = Boolean(
+                initialScheduleFeeToggle && initialScheduleFeeToggle.dataset.feeToggleTouched === '1'
+            );
+            const syncInitialScheduleFeeToggle = () => {
+                if (!initialScheduleFeeToggle || !defaultFee || initialScheduleFeeToggleChanged) return;
+                initialScheduleFeeToggle.checked = Number(defaultFee.value) > 0;
+            };
             if (defaultFee) {
                 defaultFee.addEventListener('input', () => {
                     if (defaultFee.value === '') return;
                     feeTargets.forEach((feeInput) => {
                         feeInput.value = defaultFee.value;
                     });
+                    syncInitialScheduleFeeToggle();
                     validateAccompanistSettings();
                 });
+            }
+            if (initialScheduleFeeToggle) {
+                initialScheduleFeeToggle.addEventListener('change', () => {
+                    initialScheduleFeeToggleChanged = true;
+                });
+                syncInitialScheduleFeeToggle();
             }
 
             const upiEnabled = form.querySelector('#payment_upi_enabled');

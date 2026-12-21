@@ -194,6 +194,7 @@ function createDefaultMenuItems(PDO $pdo): void
         ['key' => 'registration_bulk_upload', 'label' => 'Bulk Upload', 'icon' => 'icon-upload', 'url' => 'registration_bulk_upload.php', 'parent' => 'registration_section', 'order' => 23, 'type' => 'link'],
         ['key' => 'fetch_registration', 'label' => 'Fetch Registration', 'icon' => 'icon-download', 'url' => 'fetch_registration.php', 'parent' => 'registration_section', 'order' => 24, 'type' => 'link'],
         ['key' => 'registration_fee_verification', 'label' => 'Fee Verification', 'icon' => 'icon-check-circle', 'url' => 'registration_fee_verification.php', 'parent' => 'registration_section', 'order' => 25, 'type' => 'link'],
+        ['key' => 'fee_payment_links', 'label' => 'Fee Payment Links', 'icon' => 'icon-send', 'url' => 'fee_payment_links.php', 'parent' => 'registration_section', 'order' => 26, 'type' => 'link'],
         
         // Attendance & Reports
         ['key' => 'attendance_section', 'label' => 'Attendance', 'icon' => 'icon-clipboard', 'url' => null, 'parent' => null, 'order' => 30, 'type' => 'section'],
@@ -329,7 +330,7 @@ function determineDefaultMenuAccess(string $roleName, string $menuKey): bool
     return match ($roleName) {
         'Registration Incharge' => in_array($menuKey, [
             'dashboard', 'registration_section', 'registration_manage', 'registration_approvals',
-            'registration_bulk_upload', 'fetch_registration', 'registration_fee_verification',
+            'registration_bulk_upload', 'fetch_registration', 'registration_fee_verification', 'fee_payment_links',
             'attendee_list', 'attendance_view', 'attendance_reports', 'event_reports'
         ]),
         'Registration Desk' => in_array($menuKey, [
@@ -341,13 +342,13 @@ function determineDefaultMenuAccess(string $roleName, string $menuKey): bool
         ]),
         'Coordinator' => in_array($menuKey, [
             'dashboard', 'events_section', 'create_event', 'events_manage', 'registration_section', 'registration_manage',
-            'registration_approvals', 'registration_fee_verification', 'fetch_registration', 'attendee_list',
+            'registration_approvals', 'registration_fee_verification', 'fee_payment_links', 'fetch_registration', 'attendee_list',
             'event_checkin', 'attendance_view', 'attendance_reports', 'event_reports',
             'feedback_section', 'feedback_manage', 'event_schedules', 'event_itineraries'
         ]),
         'Event Manager' => in_array($menuKey, [
             'dashboard', 'events_section', 'create_event', 'events_manage', 'registration_section', 'registration_manage',
-            'registration_approvals', 'registration_fee_verification', 'registration_bulk_upload', 'fetch_registration',
+            'registration_approvals', 'registration_fee_verification', 'fee_payment_links', 'registration_bulk_upload', 'fetch_registration',
             'attendee_list', 'event_checkin', 'attendance_view', 'attendance_reports', 'event_reports',
             'feedback_section', 'feedback_manage', 'feedback_analysis',
             'event_pass', 'broadcast', 'event_schedules', 'event_itineraries'
