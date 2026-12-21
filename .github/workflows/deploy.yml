@@ -41,7 +41,8 @@ jobs:
             **/.env
             **/README.md
             **/.vscode/**
-
+            **/mobile/**
+            **/docs/**
 
 GitHub Secrets configuration
 
