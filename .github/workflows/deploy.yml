@@ -1,15 +1,9 @@
-Your GitHub Actions workflow is mostly correct. Here is the cleaned-up and corrected version for deploying your PHP website to em.ct.ws using FTP.
-
-yaml
-
-
 name: Deploy PHP Website to em.ct.ws
 
 on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 jobs:
@@ -27,13 +21,10 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-
           protocol: ftp
           port: 21
-
           local-dir: ./
           server-dir: /em.ct.ws/htdocs/
-
           exclude: |
             **/.git*
             **/.git*/**
@@ -43,25 +34,3 @@ jobs:
             **/.vscode/**
             **/mobile/**
             **/docs/**
-
-GitHub Secrets configuration
-
-Go to your GitHub repository:
-
-Settings → Secrets and variables → Actions → New repository secret
-
-Add these three secrets:
-
-Secret name | Value
-FTP_SERVER | Your hosting FTP server
-FTP_USERNAME | Your FTP username
-FTP_PASSWORD | Your FTP password
-
-Important notes
-
-1. Make sure /em.ct.ws/htdocs/ is the correct FTP destination directory.
-2. Your hosting provider must support standard FTP on port 21.
-3. The workflow automatically deploys whenever you push changes to the main branch.
-4. You can also deploy manually using Actions → Deploy PHP Website to em.ct.ws → Run workflow.
-
-Security recommendation: If your hosting supports FTPS, use protocol: ftps instead of plain FTP to encrypt the connection.
