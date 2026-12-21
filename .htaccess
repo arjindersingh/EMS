@@ -1,6 +1,10 @@
 RewriteEngine On
 DirectorySlash Off
 
+<FilesMatch "^\.env$">
+    Require all denied
+</FilesMatch>
+
 # Serve the supported playback formats with explicit audio media types. This
 # prevents browsers from refusing uploaded tracks after a PHP/Apache upgrade.
 AddType audio/mpeg .mp3

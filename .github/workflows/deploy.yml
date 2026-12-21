@@ -1,4 +1,4 @@
-name: Deploy PHP Website to em.ct.ws
+name: Deploy PHP Website to InfinityFree
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   deploy:
-    name: Deploy Website via FTP
+    name: Deploy Website to InfinityFree via FTP
     runs-on: ubuntu-latest
 
     steps:
@@ -24,13 +24,17 @@ jobs:
           protocol: ftp
           port: 21
           local-dir: ./
-          server-dir: /em.ct.ws/htdocs/
+          server-dir: ${{ secrets.FTP_SERVER_DIR }}
           exclude: |
             **/.git*
             **/.git*/**
             **/.github/**
-            **/.env
+            **/.claude/**
+            **/.env*
+            **/.dockerignore
             **/README.md
             **/.vscode/**
             **/mobile/**
-            **/docs/**
+            **/Docs/**
+            **/scripts/tests/**
+            **/VERIFY_RBAC.php
