@@ -9,6 +9,8 @@ require_once __DIR__ . '/../admin/registration_delivery_funcs.php';
 require_once __DIR__ . '/../admin/event_accompanist_funcs.php';
 require_once __DIR__ . '/../admin/registration_field_funcs.php';
 require_once __DIR__ . '/../admin/event_payment_funcs.php';
+require_once __DIR__ . '/../admin/registration_approval_funcs.php';
+require_once __DIR__ . '/../admin/rbac_funcs.php';
 
 function getServerConnection(): PDO
 {
@@ -61,9 +63,124 @@ function addIndexIfMissing(PDO $pdo, string $tableName, string $indexName, strin
     $pdo->exec(sprintf('ALTER TABLE %s ADD INDEX %s %s', $tableName, $indexName, $definition));
 }
 
+function flushSchemaProgress(): void
+{
+    if (ob_get_level() > 0) {
+        ob_flush();
+    }
+    flush();
+}
+
+function startSchemaProgress(): void
+{
+    if (PHP_SAPI === 'cli') {
+        echo "Database schema setup\n";
+        return;
+    }
+
+    if (!headers_sent()) {
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Accel-Buffering: no');
+    }
+    ini_set('output_buffering', 'off');
+    ini_set('zlib.output_compression', '0');
+    ob_implicit_flush(true);
+    echo <<<'HTML'
+        <!doctype html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Database schema setup</title>
+        <style>
+        body{font:16px system-ui,sans-serif;background:#f4f7fb;color:#172033;margin:0;padding:2rem}
+        main{max-width:760px;margin:auto;background:#fff;padding:1.5rem 2rem;border-radius:12px;box-shadow:0 8px 30px #17203312}
+        h1{font-size:1.4rem;margin-top:0}.statuses{list-style:none;padding:0;margin:1.5rem 0}
+        .status{display:flex;gap:.7rem;align-items:center;padding:.7rem 0;border-bottom:1px solid #e8edf4}
+        .name{flex:1;font-family:ui-monospace,monospace}.state{font-weight:600}
+        .creating .state,.updating .state{color:#946200}.created .state{color:#087443}.error .state{color:#b42318}
+        .indicator{width:.8rem;height:.8rem;border-radius:50%;background:#cbd5e1}
+        .creating .indicator,.updating .indicator{border:2px solid #d5dce7;border-top-color:#2563eb;background:transparent;animation:spin .8s linear infinite}
+        .created .indicator{background:#12a76a}.error .indicator{background:#d92d20}
+        .error-detail{color:#b42318;font-size:.9rem;overflow-wrap:anywhere}
+        .result{padding:.8rem 1rem;border-radius:8px}.success{background:#ecfdf3;color:#087443}.failure{background:#fef3f2;color:#b42318}
+        @keyframes spin{to{transform:rotate(360deg)}}
+        </style>
+        </head>
+        <body><main><h1>Database schema setup</h1><ul class="statuses" id="statuses"></ul>
+        <script>
+        function setSchemaStatus(table,status,error){
+          let row=document.getElementById('status-'+table);
+          if(!row){row=document.createElement('li');row.id='status-'+table;row.className='status';document.getElementById('statuses').appendChild(row);}
+          row.className='status '+status.toLowerCase();
+          row.replaceChildren();
+          const indicator=document.createElement('span');indicator.className='indicator';
+          const name=document.createElement('span');name.className='name';name.textContent=table;
+          const state=document.createElement('span');state.className='state';state.textContent=status;
+          row.append(indicator,name,state);
+          if(error){const detail=document.createElement('div');detail.className='error-detail';detail.textContent=error;row.appendChild(detail);}
+        }
+        </script>
+        HTML;
+    flushSchemaProgress();
+}
+
+function setSchemaStatus(string $tableName, string $status, string $error = ''): void
+{
+    if (PHP_SAPI === 'cli') {
+        echo $status . ': ' . $tableName . ($error !== '' ? ' - ' . $error : '') . PHP_EOL;
+        flush();
+        return;
+    }
+
+    $script = 'setSchemaStatus('
+        . json_encode($tableName, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)
+        . ', '
+        . json_encode($status, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)
+        . ', '
+        . json_encode($error, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP)
+        . ');';
+    echo '<script>', $script, '</script>';
+    flushSchemaProgress();
+}
+
+function runTableProgress(PDO $pdo, string $tableName, callable $setup): void
+{
+    setSchemaStatus($tableName, tableExists($pdo, $tableName) ? 'Updating' : 'Creating');
+    try {
+        $setup();
+        if (!tableExists($pdo, $tableName)) {
+            throw new RuntimeException('The table was not found after schema setup.');
+        }
+        setSchemaStatus($tableName, 'Created');
+    } catch (Throwable $error) {
+        setSchemaStatus($tableName, 'Error', $error->getMessage());
+        throw $error;
+    }
+}
+
+function createTableWithProgress(PDO $pdo, string $tableName, string $sql): void
+{
+    runTableProgress($pdo, $tableName, static function () use ($pdo, $sql): void {
+        $pdo->exec($sql);
+    });
+}
+
+function finishSchemaProgress(string $message, bool $success): void
+{
+    if (PHP_SAPI === 'cli') {
+        echo $message . PHP_EOL;
+        return;
+    }
+
+    $class = $success ? 'success' : 'failure';
+    echo '<p class="result ', $class, '">', htmlspecialchars($message, ENT_QUOTES, 'UTF-8'), '</p></main></body></html>';
+    flushSchemaProgress();
+}
+
 function ensureAppSchema(PDO $pdo): void
 {
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'admin_users', <<<'SQL'
         CREATE TABLE IF NOT EXISTS admin_users (
             admin_user_id INT AUTO_INCREMENT PRIMARY KEY,
             name VARCHAR(255) NOT NULL,
@@ -78,7 +195,7 @@ function ensureAppSchema(PDO $pdo): void
         )
 SQL
     );
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'settings', <<<'SQL'
         CREATE TABLE IF NOT EXISTS settings (
             setting_id INT AUTO_INCREMENT PRIMARY KEY,
             setting_name VARCHAR(100) NOT NULL UNIQUE,
@@ -90,7 +207,7 @@ SQL
         )
 SQL
     );
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'events', <<<'SQL'
         CREATE TABLE IF NOT EXISTS events (
             event_id INT AUTO_INCREMENT PRIMARY KEY,
             event_title VARCHAR(255) NOT NULL,
@@ -134,13 +251,30 @@ SQL
         )
 SQL
     );
-    ensureEventRegistrationDurationFeeColumns($pdo);
-    ensureEventPaymentMethodSettings($pdo);
-    ensureEventAccompanistSettings($pdo);
-    ensureEventRegistrationFieldSettingsTable($pdo);
-    ensureEventRegistrationDeliverySettings($pdo);
+    runTableProgress($pdo, 'events', static function () use ($pdo): void {
+        ensureEventRegistrationDurationFeeColumns($pdo);
+        ensureEventPaymentMethodSettings($pdo);
+        ensureEventAccompanistSettings($pdo);
+        ensureEventRegistrationDeliverySettings($pdo);
+    });
+    runTableProgress($pdo, 'event_registration_field_settings', static function () use ($pdo): void {
+        ensureEventRegistrationFieldSettingsTable($pdo);
+    });
+    runTableProgress($pdo, 'roles', static function () use ($pdo): void {
+        ensureRolesTable($pdo);
+    });
+    runTableProgress($pdo, 'menu_items', static function () use ($pdo): void {
+        ensureMenuItemsTable($pdo);
+    });
+    runTableProgress($pdo, 'role_menu_permissions', static function () use ($pdo): void {
+        ensureRoleMenuPermissionsTable($pdo);
+    });
+    runTableProgress($pdo, 'admin_users', static function () use ($pdo): void {
+        ensureAdminUsersRoleColumn($pdo);
+        ensureAdminUsersEventColumn($pdo);
+    });
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'event_schedules', <<<'SQL'
         CREATE TABLE IF NOT EXISTS event_schedules (
             schedule_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
@@ -157,9 +291,11 @@ SQL
         )
 SQL
     );
-    ensureEventScheduleFeeColumns($pdo);
+    runTableProgress($pdo, 'event_schedules', static function () use ($pdo): void {
+        ensureEventScheduleFeeColumns($pdo);
+    });
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'event_itineraries', <<<'SQL'
         CREATE TABLE IF NOT EXISTS event_itineraries (
             itinerary_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
@@ -179,7 +315,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'registration_form_options', <<<'SQL'
         CREATE TABLE IF NOT EXISTS registration_form_options (
             option_id INT AUTO_INCREMENT PRIMARY KEY,
             option_group VARCHAR(50) NOT NULL,
@@ -191,7 +327,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'special_registration_invitations', <<<'SQL'
         CREATE TABLE IF NOT EXISTS special_registration_invitations (
             invitation_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
@@ -211,7 +347,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'event_registrations', <<<'SQL'
         CREATE TABLE IF NOT EXISTS event_registrations (
             registration_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
@@ -250,20 +386,24 @@ SQL
         )
 SQL
     );
-    ensureEventRegistrationScheduleFeeColumns($pdo);
-    ensureEventAccompanistStorage($pdo);
+    runTableProgress($pdo, 'event_registrations', static function () use ($pdo): void {
+        ensureEventRegistrationScheduleFeeColumns($pdo);
+        ensureRegistrationApprovalStorage($pdo);
+        addColumnIfMissing($pdo, 'event_registrations', 'reviewed_by_user_id', 'INT NULL AFTER reviewed_by');
+        addColumnIfMissing($pdo, 'event_registrations', 'qr_code_path', 'VARCHAR(500)');
+        addColumnIfMissing($pdo, 'event_registrations', 'country', 'VARCHAR(100) AFTER state');
+        addColumnIfMissing($pdo, 'event_registrations', 'pass_code', 'CHAR(5) NULL AFTER qr_code_path');
+        addColumnIfMissing($pdo, 'event_registrations', 'approval_status', "ENUM('pending', 'approved', 'denied') NOT NULL DEFAULT 'pending' AFTER qr_code_path");
+        addColumnIfMissing($pdo, 'event_registrations', 'reviewed_at', 'DATETIME NULL AFTER approval_status');
+        addColumnIfMissing($pdo, 'event_registrations', 'reviewed_by', 'VARCHAR(255) NULL AFTER reviewed_at');
+        addIndexIfMissing($pdo, 'event_registrations', 'idx_event_approval', '(event_id, approval_status)');
+        addIndexIfMissing($pdo, 'event_registrations', 'uq_event_pass_code', '(event_id, pass_code)');
+    });
+    runTableProgress($pdo, 'event_registration_accompanists', static function () use ($pdo): void {
+        ensureEventAccompanistStorage($pdo);
+    });
 
-    addColumnIfMissing($pdo, 'event_registrations', 'reviewed_by_user_id', 'INT NULL AFTER reviewed_by');
-    addColumnIfMissing($pdo, 'event_registrations', 'qr_code_path', 'VARCHAR(500)');
-    addColumnIfMissing($pdo, 'event_registrations', 'country', 'VARCHAR(100) AFTER state');
-    addColumnIfMissing($pdo, 'event_registrations', 'pass_code', 'CHAR(5) NULL AFTER qr_code_path');
-    addColumnIfMissing($pdo, 'event_registrations', 'approval_status', "ENUM('pending', 'approved', 'denied') NOT NULL DEFAULT 'pending' AFTER qr_code_path");
-    addColumnIfMissing($pdo, 'event_registrations', 'reviewed_at', 'DATETIME NULL AFTER approval_status');
-    addColumnIfMissing($pdo, 'event_registrations', 'reviewed_by', 'VARCHAR(255) NULL AFTER reviewed_at');
-    addIndexIfMissing($pdo, 'event_registrations', 'idx_event_approval', '(event_id, approval_status)');
-    addIndexIfMissing($pdo, 'event_registrations', 'uq_event_pass_code', '(event_id, pass_code)');
-
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'event_attendance', <<<'SQL'
         CREATE TABLE IF NOT EXISTS event_attendance (
             attendance_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
@@ -284,7 +424,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'api_tokens', <<<'SQL'
         CREATE TABLE IF NOT EXISTS api_tokens (
             token_id INT AUTO_INCREMENT PRIMARY KEY,
             admin_user_id INT NOT NULL,
@@ -298,7 +438,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'event_pass_history', <<<'SQL'
         CREATE TABLE IF NOT EXISTS event_pass_history (
             event_pass_history_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
@@ -321,7 +461,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'feedback_types', <<<'SQL'
         CREATE TABLE IF NOT EXISTS feedback_types (
             feedback_type_id INT AUTO_INCREMENT PRIMARY KEY,
             type_name VARCHAR(100) NOT NULL UNIQUE,
@@ -331,7 +471,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'feedback_items', <<<'SQL'
         CREATE TABLE IF NOT EXISTS feedback_items (
             feedback_item_id INT AUTO_INCREMENT PRIMARY KEY,
             feedback_type_id INT NOT NULL,
@@ -346,7 +486,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'feedback_invitations', <<<'SQL'
         CREATE TABLE IF NOT EXISTS feedback_invitations (
             feedback_id INT AUTO_INCREMENT PRIMARY KEY,
             event_id INT NOT NULL,
@@ -363,7 +503,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'feedback_responses', <<<'SQL'
         CREATE TABLE IF NOT EXISTS feedback_responses (
             feedback_response_id INT AUTO_INCREMENT PRIMARY KEY,
             feedback_id INT NOT NULL,
@@ -376,7 +516,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'feedback_delivery_history', <<<'SQL'
         CREATE TABLE IF NOT EXISTS feedback_delivery_history (
             feedback_delivery_id INT AUTO_INCREMENT PRIMARY KEY,
             feedback_id INT NOT NULL,
@@ -391,7 +531,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'feedback_qualitative_responses', <<<'SQL'
         CREATE TABLE IF NOT EXISTS feedback_qualitative_responses (
             feedback_qualitative_response_id INT AUTO_INCREMENT PRIMARY KEY,
             feedback_id INT NOT NULL UNIQUE,
@@ -405,7 +545,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'broadcast_messages', <<<'SQL'
         CREATE TABLE IF NOT EXISTS broadcast_messages (
             broadcast_id INT AUTO_INCREMENT PRIMARY KEY,
             channel VARCHAR(20) NOT NULL DEFAULT 'email',
@@ -423,7 +563,7 @@ SQL
 SQL
     );
 
-    $pdo->exec(<<<'SQL'
+    createTableWithProgress($pdo, 'broadcast_logs', <<<'SQL'
         CREATE TABLE IF NOT EXISTS broadcast_logs (
             log_id INT AUTO_INCREMENT PRIMARY KEY,
             broadcast_id INT NOT NULL,
@@ -444,21 +584,29 @@ SQL
     );
 }
 
-$config = getDbConfig();
-$serverPdo = getServerConnection();
-$serverPdo->exec(sprintf('CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', $config['database']));
+startSchemaProgress();
+try {
+    $config = getDbConfig();
+    $serverPdo = getServerConnection();
+    $serverPdo->exec(sprintf('CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', $config['database']));
 
-$pdo = getServerConnection();
-$pdo->exec(sprintf('USE `%s`', $config['database']));
-ensureAppSchema($pdo);
-seedDefaultSettings($pdo);
+    $pdo = getServerConnection();
+    $pdo->exec(sprintf('USE `%s`', $config['database']));
+    ensureAppSchema($pdo);
+    runTableProgress($pdo, 'settings', static function () use ($pdo): void {
+        seedDefaultSettings($pdo);
+    });
 
-$createdTables = [];
-foreach (['admin_users','settings','events','event_schedules','event_itineraries','registration_form_options','special_registration_invitations','event_registrations','event_attendance','api_tokens','event_pass_history','feedback_types','feedback_items','feedback_invitations','feedback_responses','feedback_delivery_history','feedback_qualitative_responses','broadcast_messages','broadcast_logs'] as $table) {
-    if (tableExists($pdo, $table)) {
-        $createdTables[] = $table;
+    $createdTables = [];
+    foreach (['admin_users','roles','menu_items','role_menu_permissions','settings','events','event_schedules','event_itineraries','registration_form_options','special_registration_invitations','event_registrations','event_registration_field_settings','event_registration_accompanists','event_attendance','api_tokens','event_pass_history','feedback_types','feedback_items','feedback_invitations','feedback_responses','feedback_delivery_history','feedback_qualitative_responses','broadcast_messages','broadcast_logs'] as $table) {
+        if (tableExists($pdo, $table)) {
+            $createdTables[] = $table;
+        }
     }
-}
 
-echo 'Database schema initialized successfully.' . PHP_EOL;
-echo 'Tables created/confirmed: ' . implode(', ', $createdTables) . PHP_EOL;
+    finishSchemaProgress('Database schema initialized successfully. Tables created/confirmed: ' . implode(', ', $createdTables), true);
+} catch (Throwable $error) {
+    setSchemaStatus('database-setup', 'Error', $error->getMessage());
+    finishSchemaProgress('Database schema setup failed.', false);
+    exit(1);
+}
