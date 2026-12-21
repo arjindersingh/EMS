@@ -1,3 +1,4 @@
+
 name: Deploy PHP Website to InfinityFree
 
 on:
@@ -8,12 +9,21 @@ on:
 
 jobs:
   deploy:
-    name: Deploy Website to InfinityFree via FTP
+    name: Deploy Website via FTP
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Show files to deploy
+        run: |
+          echo "Files in repository:"
+          find . -type f \
+            ! -path "./.git/*" \
+            ! -path "./.github/*" \
+            | head -200
 
       - name: Deploy using FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
@@ -21,10 +31,16 @@ jobs:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
+
           protocol: ftp
           port: 21
+
           local-dir: ./
           server-dir: ${{ secrets.FTP_SERVER_DIR }}
+
+          timeout: 120000
+          log-level: verbose
+
           exclude: |
             **/.git*
             **/.git*/**
